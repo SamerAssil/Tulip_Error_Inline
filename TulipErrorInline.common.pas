@@ -1,10 +1,12 @@
 unit TulipErrorInline.common;
 
 interface
-uses
-  System.SysUtils, System.Win.Registry, System.UITypes, System.Math, vcl.GraphUtil, Vcl.Graphics, Winapi.Windows, Vcl.Themes, ToolsAPI;
-Type
 
+uses
+  System.SysUtils, System.Win.Registry, System.UITypes, System.Math, Vcl.GraphUtil,
+  Vcl.Graphics, Winapi.Windows, Vcl.Themes, ToolsAPI;
+
+type
   TErrorMessageAlign = (eaLeft = 0, eaRight = 1);
 
   TErrorLineCache = record
@@ -12,10 +14,10 @@ Type
     Severity: Integer;
   end;
 
-  TInfoRec = Record
+  TInfoRec = record
     Color: TColor;
     Enabled: Boolean;
-  End;
+  end;
 
 var
   ErrorInfo: TInfoRec;
@@ -28,7 +30,6 @@ var
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
-//procedure DoBest(var aFront, aBack: TColor);
 
 implementation
 
@@ -39,13 +40,13 @@ procedure LoadSettings;
 var
   Reg: TRegistry;
 begin
-  // Errors
+  // Safe default initialization
   ErrorInfo.Color := clRed;
   ErrorInfo.Enabled := True;
-  // Warning
+
   WarningInfo.Color := $004080FF;
   WarningInfo.Enabled := True;
-  // Hint
+
   HintInfo.Color := $00FF8000;
   HintInfo.Enabled := True;
 
@@ -59,23 +60,21 @@ begin
       Reg.RootKey := HKEY_CURRENT_USER;
       if Reg.OpenKeyReadOnly(REG_KEY) then
       begin
-        // Error
         if Reg.ValueExists(FONT_COLOR_ERROR) then
           ErrorInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_ERROR));
         if Reg.ValueExists(ENABLED_ERROR) then
           ErrorInfo.Enabled := Reg.ReadBool(ENABLED_ERROR);
-        // Warning
+
         if Reg.ValueExists(FONT_COLOR_WARNING) then
           WarningInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_WARNING));
         if Reg.ValueExists(ENABLED_WARNING) then
           WarningInfo.Enabled := Reg.ReadBool(ENABLED_WARNING);
-        // Hint
+
         if Reg.ValueExists(FONT_COLOR_HINT) then
           HintInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_HINT));
         if Reg.ValueExists(ENABLED_HINT) then
           HintInfo.Enabled := Reg.ReadBool(ENABLED_HINT);
 
-        // update interval
         if Reg.ValueExists(UPDATE_INTERVAL) then
           UpdateInterval := EnsureRange(Reg.ReadInteger(UPDATE_INTERVAL), 100, 60000);
 
@@ -97,29 +96,33 @@ begin
       Reg.Free;
     end;
   except
-    // Keep safe defaults if registry is corrupted or raises ERegistryException
+    // Safe fallback retains defaults
   end;
 end;
 
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
 var
-  H, S, L  : Word;
-  bH, bS, bL : Word;
+  H, S, L: Word;
+  bH, bS, bL: Word;
   NewL: Integer;
   ActualColor, b: TColor;
 begin
-  ActualColor := ColorToRGB(AColor);
-  ColorRGBToHLS(ActualColor, H, L, S);
+  try
+    ActualColor := ColorToRGB(AColor);
+    ColorRGBToHLS(ActualColor, H, L, S);
 
-  b := ColorToRGB(aBackColor);
-  ColorRGBToHLS(b, bH, bL, bS);
+    b := ColorToRGB(aBackColor);
+    ColorRGBToHLS(b, bH, bL, bS);
 
-  if bL > 128 then
-    NewL := 225
-  else
-    NewL := 40;
+    if bL > 128 then
+      NewL := 225
+    else
+      NewL := 40;
 
-  Result := ColorHLSToRGB(H, NewL, S);
+    Result := ColorHLSToRGB(H, EnsureRange(NewL, 0, 240), S);
+  except
+    Result := AColor;
+  end;
 end;
 
 end.

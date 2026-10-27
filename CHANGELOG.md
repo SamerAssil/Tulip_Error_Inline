@@ -1,3 +1,16 @@
+## [Unreleased] - 2026-10-27
+
+### 🐛 Bug Fixes & Stability Hardening
+
+- **(lifecycle)** Fix fatal Access Violation in `TTulipErrorInlineAddInOptions.DialogClosed` when the options dialog is accepted without instantiating the frame (`FFrame` is nil).
+- **(ui/state)** Add self-healing mechanism to reset `FPaintErrorCount` after 2 seconds to eliminate permanent paint lockout / silent dead end.
+- **(rendering)** Preserve `TCanvas` internal properties (`Font`, `Brush`, `Pen`) alongside Windows GDI `SaveDC`/`RestoreDC` to prevent editor visual corruption.
+- **(rendering)** Add safety checks for `Canvas.Handle <> 0` and `SaveDC <> 0` to prevent `EInvalidOperation` on detached DCs.
+- **(rendering)** Sanitize error messages in `SanitizeErrorText` by replacing line breaks (`#13#10`, `#10`, `#13`) with single spaces to fix malformed glyph boxes with `DT_SINGLELINE`.
+- **(rendering)** Reset `FCodeLineWidth` in `BeginPaint` to guarantee clean state isolation across editor lines.
+- **(registry)** Wrap registry write and read operations in `SaveSettings` and `LoadSettings` with comprehensive error guards to prevent IDE Options dialog crashes on restricted accounts.
+- **(registration)** Add safety exception handlers in `Register` and `Unregister` to ensure safe cleanup during IDE shutdown/finalization.
+
 ## [1.0.0.3000] - 2026-09-14
 
 ### 🚀 Features

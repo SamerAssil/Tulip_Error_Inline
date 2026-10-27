@@ -15,9 +15,9 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
-  System.StrUtils, System.win.Registry, System.Math, ToolsAPI,
-  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.NumberBox, Vcl.ComCtrls,
-  Vcl.WinXCtrls, TulipErrorInline.common;
+  System.win.Registry, System.Math, ToolsAPI,
+  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls,
+  Vcl.NumberBox, TulipErrorInline.common;
 
 type
   TTulipErrorInlineFrame = class(TFrame)
@@ -35,17 +35,10 @@ type
     edtIndent: TNumberBox;
     GroupBox4: TGroupBox;
     GroupBox5: TGroupBox;
-  private
-    { Private declarations }
   public
     procedure SaveSettings;
     procedure LoadSettings;
   end;
-
-
-type
-
-
 
   TTulipErrorInlineAddInOptions = class(TInterfacedObject, INTAAddInOptions)
   private
@@ -64,9 +57,6 @@ type
 var
   ErrorInlineOptionsIndex: INTAAddInOptions = nil;
 
-
-
-
 procedure Register;
 procedure UnRegister;
 
@@ -78,7 +68,6 @@ uses TulipErrorInline.consts;
 
 { TTulipErrorInlineFrame }
 
-
 procedure TTulipErrorInlineFrame.LoadSettings;
 begin
   TulipErrorInline.common.LoadSettings;
@@ -88,58 +77,67 @@ procedure TTulipErrorInlineFrame.SaveSettings;
 var
   Reg: TRegistry;
 begin
-  Reg := TRegistry.Create(KEY_WRITE);
   try
-    Reg.RootKey := HKEY_CURRENT_USER;
-    if Reg.OpenKey(REG_KEY, True) then
-    begin
-      ErrorInfo.color := cbxErrorFontColor.Selected;
-      Reg.WriteInteger( FONT_COLOR_ERROR, Integer(ErrorInfo.Color));
+    Reg := TRegistry.Create(KEY_WRITE);
+    try
+      Reg.RootKey := HKEY_CURRENT_USER;
+      if Reg.OpenKey(REG_KEY, True) then
+      begin
+        ErrorInfo.Color := cbxErrorFontColor.Selected;
+        Reg.WriteInteger(FONT_COLOR_ERROR, Integer(ErrorInfo.Color));
 
-      ErrorInfo.enabled := cbErrorEnabled.checked;
-      Reg.WriteBool( ENABLED_ERROR, ErrorInfo.Enabled);
+        ErrorInfo.Enabled := cbErrorEnabled.Checked;
+        Reg.WriteBool(ENABLED_ERROR, ErrorInfo.Enabled);
 
-      WarningInfo.color := cbxWarningFontColor.Selected;
-      Reg.WriteInteger(FONT_COLOR_WARNING, Integer(WarningInfo.Color));
+        WarningInfo.Color := cbxWarningFontColor.Selected;
+        Reg.WriteInteger(FONT_COLOR_WARNING, Integer(WarningInfo.Color));
 
-      WarningInfo.enabled := cbWarningEnabled.checked;
-      Reg.WriteBool( ENABLED_WARNING, WarningInfo.Enabled);
+        WarningInfo.Enabled := cbWarningEnabled.Checked;
+        Reg.WriteBool(ENABLED_WARNING, WarningInfo.Enabled);
 
-      HintInfo.color := cbxHintFontColor.Selected;
-      Reg.WriteInteger(FONT_COLOR_HINT, Integer(HintInfo.Color));
+        HintInfo.Color := cbxHintFontColor.Selected;
+        Reg.WriteInteger(FONT_COLOR_HINT, Integer(HintInfo.Color));
 
-      HintInfo.enabled := cbHintEnabled.checked;
-      Reg.WriteBool( ENABLED_HINT, HintInfo.Enabled);
+        HintInfo.Enabled := cbHintEnabled.Checked;
+        Reg.WriteBool(ENABLED_HINT, HintInfo.Enabled);
 
-      UpdateInterval := EnsureRange(Trunc(edtUpdateInterval.Value), 100, 60000);
-      Reg.WriteInteger(UPDATE_INTERVAL, UpdateInterval);
+        UpdateInterval := EnsureRange(Trunc(edtUpdateInterval.Value), 100, 60000);
+        Reg.WriteInteger(UPDATE_INTERVAL, UpdateInterval);
 
-      if (cbErrorAlign.ItemIndex >= Ord(Low(TErrorMessageAlign))) and
-         (cbErrorAlign.ItemIndex <= Ord(High(TErrorMessageAlign))) then
-        ErrorAlign := TErrorMessageAlign(cbErrorAlign.ItemIndex)
-      else
-        ErrorAlign := eaLeft;
+        if (cbErrorAlign.ItemIndex >= Ord(Low(TErrorMessageAlign))) and
+           (cbErrorAlign.ItemIndex <= Ord(High(TErrorMessageAlign))) then
+          ErrorAlign := TErrorMessageAlign(cbErrorAlign.ItemIndex)
+        else
+          ErrorAlign := eaLeft;
 
-      Reg.WriteInteger(ERROR_ALIGN, Ord(ErrorAlign));
+        Reg.WriteInteger(ERROR_ALIGN, Ord(ErrorAlign));
 
-      ErrorIndent := EnsureRange(Trunc(edtIndent.Value), 0, 500);
-      Reg.WriteInteger(ERROR_INDENT, ErrorIndent);
+        ErrorIndent := EnsureRange(Trunc(edtIndent.Value), 0, 500);
+        Reg.WriteInteger(ERROR_INDENT, ErrorIndent);
 
-      Reg.CloseKey;
-
+        Reg.CloseKey;
+      end;
+    finally
+      Reg.Free;
     end;
-  finally
-    Reg.Free;
+  except
+    // Safeguard to prevent IDE Options dialog crashes
   end;
 end;
-
 
 { TTulipErrorInlineAddInOptions }
 
 procedure TTulipErrorInlineAddInOptions.DialogClosed(Accepted: Boolean);
 begin
-  if Accepted then
-    FFrame.SaveSettings;
+  // Critical fix: prevent Access Violation if user clicked OK without viewing the frame
+  if Accepted and Assigned(FFrame) then
+  begin
+    try
+      FFrame.SaveSettings;
+    except
+      // Guard against any unexpected failure during settings persistence
+    end;
+  end;
   FFrame := nil;
 end;
 
@@ -148,19 +146,23 @@ begin
   if AFrame is TTulipErrorInlineFrame then
   begin
     FFrame := TTulipErrorInlineFrame(AFrame);
-    FFrame.LoadSettings;
-    FFrame.cbxErrorFontColor.Selected := ErrorInfo.Color;
-    FFrame.cbErrorEnabled.Checked := ErrorInfo.Enabled;
+    try
+      FFrame.LoadSettings;
+      FFrame.cbxErrorFontColor.Selected := ErrorInfo.Color;
+      FFrame.cbErrorEnabled.Checked := ErrorInfo.Enabled;
 
-    FFrame.cbxWarningFontColor.Selected := WarningInfo.Color;
-    FFrame.cbWarningEnabled.Checked := WarningInfo.Enabled;
+      FFrame.cbxWarningFontColor.Selected := WarningInfo.Color;
+      FFrame.cbWarningEnabled.Checked := WarningInfo.Enabled;
 
-    FFrame.cbxHintFontColor.Selected := HintInfo.Color;
-    FFrame.cbHintEnabled.Checked := HintInfo.Enabled;
+      FFrame.cbxHintFontColor.Selected := HintInfo.Color;
+      FFrame.cbHintEnabled.Checked := HintInfo.Enabled;
 
-    FFrame.edtUpdateInterval.Value := UpdateInterval;
-    FFrame.edtIndent.Value := ErrorIndent;
-    FFrame.cbErrorAlign.ItemIndex := Ord(ErrorAlign);
+      FFrame.edtUpdateInterval.Value := UpdateInterval;
+      FFrame.edtIndent.Value := ErrorIndent;
+      FFrame.cbErrorAlign.ItemIndex := Ord(ErrorAlign);
+    except
+      // Keep UI responsive even if loading properties fails
+    end;
   end;
 end;
 
@@ -171,56 +173,61 @@ end;
 
 function TTulipErrorInlineAddInOptions.GetCaption: string;
 begin
-  result := 'Tulip Error Inline';
+  Result := 'Tulip Error Inline';
 end;
 
 function TTulipErrorInlineAddInOptions.GetFrameClass: TCustomFrameClass;
 begin
-  result := TTulipErrorInlineFrame;
+  Result := TTulipErrorInlineFrame;
 end;
 
 function TTulipErrorInlineAddInOptions.GetHelpContext: Integer;
 begin
-  result := 0;
+  Result := 0;
 end;
 
 function TTulipErrorInlineAddInOptions.IncludeInIDEInsight: Boolean;
 begin
-  result := true;
+  Result := True;
 end;
 
 function TTulipErrorInlineAddInOptions.ValidateContents: Boolean;
 begin
-  result := true;
+  Result := True;
 end;
-
 
 procedure Register;
 var
   EnvironmentOptions: INTAEnvironmentOptionsServices;
 begin
-  if Supports(BorlandIDEServices, INTAEnvironmentOptionsServices, EnvironmentOptions) then
-  begin
-  if ErrorInlineOptionsIndex = nil then
+  try
+    if Supports(BorlandIDEServices, INTAEnvironmentOptionsServices, EnvironmentOptions) then
     begin
-    ErrorInlineOptionsIndex := TTulipErrorInlineAddInOptions.Create;
-    EnvironmentOptions.RegisterAddInOptions(ErrorInlineOptionsIndex);
+      if ErrorInlineOptionsIndex = nil then
+      begin
+        ErrorInlineOptionsIndex := TTulipErrorInlineAddInOptions.Create;
+        EnvironmentOptions.RegisterAddInOptions(ErrorInlineOptionsIndex);
+      end;
     end;
+  except
+    ErrorInlineOptionsIndex := nil;
   end;
 end;
-
 
 procedure UnRegister;
 var
   EnvironmentOptions: INTAEnvironmentOptionsServices;
 begin
-  if (ErrorInlineOptionsIndex <> nil) and
-     Supports(BorlandIDEServices, INTAEnvironmentOptionsServices, EnvironmentOptions) then
-  begin
-    EnvironmentOptions.UnregisterAddInOptions(ErrorInlineOptionsIndex);
+  try
+    if (ErrorInlineOptionsIndex <> nil) and
+       Supports(BorlandIDEServices, INTAEnvironmentOptionsServices, EnvironmentOptions) then
+    begin
+      EnvironmentOptions.UnregisterAddInOptions(ErrorInlineOptionsIndex);
+      ErrorInlineOptionsIndex := nil;
+    end;
+  except
     ErrorInlineOptionsIndex := nil;
   end;
-
 end;
 
 initialization

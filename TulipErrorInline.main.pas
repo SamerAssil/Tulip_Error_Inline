@@ -16,16 +16,15 @@ interface
 uses
   System.SysUtils, System.Classes, System.Types, System.Win.Registry, Vcl.Graphics, Winapi.Windows,
   Vcl.Controls, System.StrUtils, Vcl.Forms, Vcl.Dialogs, System.Math, System.Generics.Collections,
-  Vcl.GraphUtil,
-  ToolsAPI, ToolsAPI.Editor, TulipErrorInline.common;
+  Vcl.GraphUtil, ToolsAPI, ToolsAPI.Editor, TulipErrorInline.common;
 
 type
-
   TTulipErrorInline = class(TNotifierObject, INTACodeEditorEvents)
   private
     FErrors: TOTAErrors;
     FLastFile: string;
     FLastUpdate: UInt64;
+    FLastErrorCheckTime: UInt64;
     FCodeLineWidth: Integer;
     FPaintErrorCount: Integer;
     FEditorServices: INTACodeEditorServices;
@@ -45,10 +44,8 @@ type
     procedure EndPaint(const Editor: TWinControl);
     procedure PaintGutter(const Rect: TRect; const Stage: TPaintGutterStage; const BeforeEvent: Boolean;
         var AllowDefaultPainting: Boolean; const Context: INTACodeEditorPaintContext);
-
     procedure PaintLine(const Rect: TRect; const Stage: TPaintLineStage; const BeforeEvent: Boolean;
         var AllowDefaultPainting: Boolean; const Context: INTACodeEditorPaintContext);
-
     procedure PaintText(const Rect: TRect; const ColNum: SmallInt; const Text: string; const SyntaxCode: TOTASyntaxCode;
         const Hilight, BeforeEvent: Boolean; var AllowDefaultPainting: Boolean;
         const Context: INTACodeEditorPaintContext);
@@ -62,7 +59,6 @@ type
     destructor Destroy; override;
   end;
 
-
 procedure LoadSettings;
 procedure Register;
 procedure Unregister;
@@ -74,6 +70,11 @@ var
 implementation
 
 uses TulipErrorInline.consts;
+
+function SanitizeErrorText(const AText: string): string;
+begin
+  Result := AText.Replace(#13#10, ' ').Replace(#10, ' ').Replace(#13, ' ').Trim;
+end;
 
 { TTulipErrorInline }
 
@@ -94,7 +95,7 @@ end;
 
 procedure TTulipErrorInline.BeginPaint(const Editor: TWinControl; const ForceFullRepaint: Boolean);
 begin
-
+  FCodeLineWidth := 0;
 end;
 
 constructor TTulipErrorInline.Create;
@@ -102,17 +103,20 @@ begin
   inherited Create;
   LoadSettings;
   FLineCache := TDictionary<Integer, TErrorLineCache>.Create;
-  if Supports(BorlandIDEServices, INTACodeEditorServices, FEditorServices) and
-     Assigned(FEditorServices.Options) then
-    FEditorBgColor := FEditorServices.Options.BackgroundColor[atWhiteSpace]
-  else
+  FEditorBgColor := clWhite;
+  try
+    if Supports(BorlandIDEServices, INTACodeEditorServices, FEditorServices) and
+       Assigned(FEditorServices.Options) then
+      FEditorBgColor := FEditorServices.Options.BackgroundColor[atWhiteSpace];
+  except
     FEditorBgColor := clWhite;
+  end;
 end;
 
 destructor TTulipErrorInline.Destroy;
 begin
   FEditorServices := nil;
-  FLineCache.Free;
+  FreeAndNil(FLineCache);
   inherited Destroy;
 end;
 
@@ -128,10 +132,14 @@ var
   TextW, TextH: Integer;
   SavedDC: Integer;
   DrawFlags: Cardinal;
+  OldFontColor: TColor;
+  OldBrushColor: TColor;
+  OldBrushStyle: TBrushStyle;
+  OldPenColor: TColor;
+  OldPenWidth: Integer;
+  OldPenStyle: TPenStyle;
 begin
-  // Note: TOTAError.Start.Line is reported in the editor's visible line space,
-  // which matches Context.EditorLineNum (not LogicalLineNum) when regions are folded.
-  if not FLineCache.TryGetValue(Context.EditorLineNum, ErrorData) then
+  if not Assigned(FLineCache) or not FLineCache.TryGetValue(Context.EditorLineNum, ErrorData) then
     Exit;
 
   if ErrorData.Text.IsEmpty then
@@ -154,24 +162,33 @@ begin
   end;
 
   Canvas := Context.Canvas;
-  if Canvas = nil then
+  if (Canvas = nil) or (Canvas.Handle = 0) then
     Exit;
 
-  if Assigned(Context.EditControl) then
+  if Assigned(Context.EditControl) and (Context.EditControl.ClientWidth > 100) then
     EditorWidth := Context.EditControl.ClientWidth
   else
-    EditorWidth := 4000;
+    EditorWidth := 1920;
 
   msgbgColor := Brighten(msgtextColor, FEditorBgColor);
 
   SavedDC := SaveDC(Canvas.Handle);
+  if SavedDC = 0 then
+    Exit;
+
+  // Preserve TCanvas internal state to avoid visual corruption
+  OldFontColor := Canvas.Font.Color;
+  OldBrushColor := Canvas.Brush.Color;
+  OldBrushStyle := Canvas.Brush.Style;
+  OldPenColor := Canvas.Pen.Color;
+  OldPenWidth := Canvas.Pen.Width;
+  OldPenStyle := Canvas.Pen.Style;
   try
     Canvas.Font.Color := msgtextColor;
 
     TextW := Canvas.TextWidth(ErrorData.Text) + 20;
     TextH := Canvas.TextHeight(ErrorData.Text) + 2;
 
-    // Vertically center inside the line cell
     TargetRect.Top := Rect.Top + (Rect.Height - TextH) div 2;
     TargetRect.Bottom := TargetRect.Top + TextH;
 
@@ -201,11 +218,11 @@ begin
     Canvas.Pen.Color := msgtextColor;
     Canvas.Pen.Width := 1;
     Canvas.Pen.Style := psSolid;
-    Canvas.RoundRect(TargetRect, 12, 12);
+    Canvas.RoundRect(TargetRect, 10, 10);
 
     TextRect := TargetRect;
-    TextRect.Left := TextRect.Left + 10;
-    TextRect.Right := TextRect.Right - 10;
+    TextRect.Left := TextRect.Left + 8;
+    TextRect.Right := TextRect.Right - 8;
 
     DrawFlags := DT_NOPREFIX or DT_SINGLELINE or DT_VCENTER or DT_END_ELLIPSIS;
     if ErrorAlign = eaRight then
@@ -216,63 +233,70 @@ begin
     Canvas.Brush.Style := bsClear;
     Winapi.Windows.DrawText(Canvas.Handle, PChar(ErrorData.Text), -1, TextRect, DrawFlags);
   finally
+    // Restore TCanvas internal properties
+    Canvas.Font.Color := OldFontColor;
+    Canvas.Brush.Color := OldBrushColor;
+    Canvas.Brush.Style := OldBrushStyle;
+    Canvas.Pen.Color := OldPenColor;
+    Canvas.Pen.Width := OldPenWidth;
+    Canvas.Pen.Style := OldPenStyle;
+    // Restore GDI Device Context
     RestoreDC(Canvas.Handle, SavedDC);
   end;
 end;
 
 procedure TTulipErrorInline.EditorElided(const Editor: TWinControl; const LogicalLineNum: Integer);
 begin
-
 end;
 
-procedure TTulipErrorInline.EditorMouseDown(const Editor: TWinControl; Button: TMouseButton; Shift: TShiftState;
-    X, Y: Integer);
+procedure TTulipErrorInline.EditorMouseDown(const Editor: TWinControl; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-
 end;
 
 procedure TTulipErrorInline.EditorMouseMove(const Editor: TWinControl; Shift: TShiftState; X, Y: Integer);
 begin
-
 end;
 
-procedure TTulipErrorInline.EditorMouseUp(const Editor: TWinControl; Button: TMouseButton; Shift: TShiftState;
-    X, Y: Integer);
+procedure TTulipErrorInline.EditorMouseUp(const Editor: TWinControl; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-
 end;
 
 procedure TTulipErrorInline.EditorResized(const Editor: TWinControl);
 begin
-
 end;
 
 procedure TTulipErrorInline.EditorScrolled(const Editor: TWinControl; const Direction: TCodeEditorScrollDirection);
 begin
-
 end;
 
 procedure TTulipErrorInline.EditorUnElided(const Editor: TWinControl; const LogicalLineNum: Integer);
 begin
-
 end;
 
 procedure TTulipErrorInline.EndPaint(const Editor: TWinControl);
 begin
-
 end;
 
 procedure TTulipErrorInline.PaintGutter(const Rect: TRect; const Stage: TPaintGutterStage; const BeforeEvent: Boolean;
     var AllowDefaultPainting: Boolean; const Context: INTACodeEditorPaintContext);
 begin
-
 end;
 
 procedure TTulipErrorInline.PaintLine(const Rect: TRect; const Stage: TPaintLineStage; const BeforeEvent: Boolean;
     var AllowDefaultPainting: Boolean; const Context: INTACodeEditorPaintContext);
 var
   View: IOTAEditView;
+  NowTick: UInt64;
 begin
+  NowTick := GetTickCount64;
+
+  // Self-Healing mechanism: automatically resets error counter after 2 seconds
+  if (FPaintErrorCount > 0) and ((NowTick - FLastErrorCheckTime) > 2000) then
+  begin
+    FPaintErrorCount := 0;
+    FLastErrorCheckTime := NowTick;
+  end;
+
   if FPaintErrorCount > 10 then
     Exit;
 
@@ -296,6 +320,7 @@ begin
     end;
   except
     Inc(FPaintErrorCount);
+    FLastErrorCheckTime := NowTick;
   end;
 end;
 
@@ -318,11 +343,13 @@ var
   ModuleErrors: IOTAModuleErrors;
   LCache: TErrorLineCache;
   CurrentTick: UInt64;
+  CleanMsg: string;
 begin
   if Buffer = nil then
   begin
     SetLength(FErrors, 0);
-    FLineCache.Clear;
+    if Assigned(FLineCache) then
+      FLineCache.Clear;
     Exit;
   end;
 
@@ -332,34 +359,47 @@ begin
     FLastFile := Buffer.FileName;
     FLastUpdate := CurrentTick;
 
-    if FEditorServices = nil then
-      Supports(BorlandIDEServices, INTACodeEditorServices, FEditorServices);
-    if (FEditorServices <> nil) and Assigned(FEditorServices.Options) then
-      FEditorBgColor := FEditorServices.Options.BackgroundColor[atWhiteSpace];
+    try
+      if FEditorServices = nil then
+        Supports(BorlandIDEServices, INTACodeEditorServices, FEditorServices);
+      if (FEditorServices <> nil) and Assigned(FEditorServices.Options) then
+        FEditorBgColor := FEditorServices.Options.BackgroundColor[atWhiteSpace];
+    except
+      FEditorBgColor := clWhite;
+    end;
 
-    Module := Buffer.Module;
-    if (Module <> nil) and Supports(Module, IOTAModuleErrors, ModuleErrors) then
-    begin
-      FErrors := ModuleErrors.GetErrors(Buffer.FileName);
-      FLineCache.Clear;
-      for var I := Low(FErrors) to High(FErrors) do
+    try
+      Module := Buffer.Module;
+      if (Module <> nil) and Supports(Module, IOTAModuleErrors, ModuleErrors) then
       begin
-        if FLineCache.TryGetValue(FErrors[I].Start.Line, LCache) then
+        FErrors := ModuleErrors.GetErrors(Buffer.FileName);
+        FLineCache.Clear;
+        for var I := Low(FErrors) to High(FErrors) do
         begin
-          LCache.Text := LCache.Text + ' • ' + FErrors[I].Text.Trim;
-          if FErrors[I].Severity < LCache.Severity then
+          CleanMsg := SanitizeErrorText(FErrors[I].Text);
+          if CleanMsg.IsEmpty then
+            Continue;
+
+          if FLineCache.TryGetValue(FErrors[I].Start.Line, LCache) then
+          begin
+            LCache.Text := LCache.Text + ' • ' + CleanMsg;
+            if FErrors[I].Severity < LCache.Severity then
+              LCache.Severity := FErrors[I].Severity;
+          end
+          else
+          begin
+            LCache.Text := CleanMsg;
             LCache.Severity := FErrors[I].Severity;
-        end
-        else
-        begin
-          LCache.Text := FErrors[I].Text.Trim;
-          LCache.Severity := FErrors[I].Severity;
+          end;
+          FLineCache.AddOrSetValue(FErrors[I].Start.Line, LCache);
         end;
-        FLineCache.AddOrSetValue(FErrors[I].Start.Line, LCache);
+      end
+      else
+      begin
+        SetLength(FErrors, 0);
+        FLineCache.Clear;
       end;
-    end
-    else
-    begin
+    except
       SetLength(FErrors, 0);
       FLineCache.Clear;
     end;
@@ -375,19 +415,24 @@ procedure Register;
 var
   EditorServices: INTACodeEditorServices;
 begin
-  LoadSettings;
-  if Supports(BorlandIDEServices, INTACodeEditorServices, EditorServices) then
-  begin
-    if EventNotifierIndex = -1 then
+  try
+    LoadSettings;
+    if Supports(BorlandIDEServices, INTACodeEditorServices, EditorServices) then
     begin
-      GNotifier := TTulipErrorInline.Create;
-      EventNotifierIndex := EditorServices.AddEditorEventsNotifier(GNotifier);
-      if EventNotifierIndex < 0 then
+      if EventNotifierIndex = -1 then
       begin
-        GNotifier := nil;
-        EventNotifierIndex := -1;
+        GNotifier := TTulipErrorInline.Create;
+        EventNotifierIndex := EditorServices.AddEditorEventsNotifier(GNotifier);
+        if EventNotifierIndex < 0 then
+        begin
+          GNotifier := nil;
+          EventNotifierIndex := -1;
+        end;
       end;
     end;
+  except
+    GNotifier := nil;
+    EventNotifierIndex := -1;
   end;
 end;
 
@@ -395,14 +440,17 @@ procedure Unregister;
 var
   EditorServices: INTACodeEditorServices;
 begin
-  if EventNotifierIndex >= 0 then
-  begin
-    if Supports(BorlandIDEServices, INTACodeEditorServices, EditorServices) then
-      EditorServices.RemoveEditorEventsNotifier(EventNotifierIndex);
-
-    GNotifier := nil;
+  try
+    if EventNotifierIndex >= 0 then
+    begin
+      if Supports(BorlandIDEServices, INTACodeEditorServices, EditorServices) then
+        EditorServices.RemoveEditorEventsNotifier(EventNotifierIndex);
+      EventNotifierIndex := -1;
+    end;
+  except
     EventNotifierIndex := -1;
   end;
+  GNotifier := nil;
 end;
 
 initialization
