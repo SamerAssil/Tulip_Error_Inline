@@ -175,6 +175,7 @@ begin
     EditorWidth := 1920;
 
   msgbgColor := Brighten(msgtextColor, FEditorBgColor);
+  msgtextColor := EnsureReadableContrast(msgtextColor, msgbgColor, 4.5);
 
   SavedDC := SaveDC(Canvas.Handle);
   if SavedDC = 0 then

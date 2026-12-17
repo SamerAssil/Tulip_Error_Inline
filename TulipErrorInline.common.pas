@@ -30,6 +30,10 @@ var
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
+function RelativeLuminance(const AColor: TColor): Double;
+function ContrastRatio(const AColor1, AColor2: TColor): Double;
+function EnsureReadableContrast(const ATextColor, ABackgroundColor: TColor;
+  const AMinRatio: Double = 4.5): TColor;
 procedure TrackEditorHandle(const AHandle: HWND);
 procedure RepaintAllEditors;
 
@@ -158,6 +162,121 @@ begin
     Result := ColorHLSToRGB(H, EnsureRange(NewL, 0, 240), S);
   except
     Result := AColor;
+  end;
+end;
+
+function LinearizeChannel(const AChannel: Byte): Double; inline;
+var
+  S: Double;
+begin
+  S := AChannel / 255.0;
+  if S <= 0.04045 then
+    Result := S / 12.92
+  else
+    Result := Power((S + 0.055) / 1.055, 2.4);
+end;
+
+function RelativeLuminance(const AColor: TColor): Double;
+var
+  RGB: COLORREF;
+begin
+  RGB := ColorToRGB(AColor);
+  Result :=
+    0.2126 * LinearizeChannel(GetRValue(RGB)) +
+    0.7152 * LinearizeChannel(GetGValue(RGB)) +
+    0.0722 * LinearizeChannel(GetBValue(RGB));
+end;
+
+function ContrastRatio(const AColor1, AColor2: TColor): Double;
+var
+  L1, L2: Double;
+begin
+  L1 := RelativeLuminance(AColor1);
+  L2 := RelativeLuminance(AColor2);
+  if L1 > L2 then
+    Result := (L1 + 0.05) / (L2 + 0.05)
+  else
+    Result := (L2 + 0.05) / (L1 + 0.05);
+end;
+
+function EnsureReadableContrast(const ATextColor, ABackgroundColor: TColor;
+  const AMinRatio: Double): TColor;
+var
+  TextRGB, BgRGB, Candidate: TColor;
+  H, L, S: Word;
+  BgLum: Double;
+  Lo, Hi, Mid, BestL: Integer;
+  Darken: Boolean;
+begin
+  try
+    TextRGB := ColorToRGB(ATextColor);
+    BgRGB := ColorToRGB(ABackgroundColor);
+
+    if ContrastRatio(TextRGB, BgRGB) >= AMinRatio then
+      Exit(TextRGB);
+
+    ColorRGBToHLS(TextRGB, H, L, S);
+    BgLum := RelativeLuminance(BgRGB);
+    Darken := BgLum > 0.17912878;
+
+    if Darken then
+    begin
+      Lo := 0;
+      Hi := L;
+      BestL := 0;
+      while Lo <= Hi do
+      begin
+        Mid := (Lo + Hi) div 2;
+        Candidate := ColorHLSToRGB(H, Word(Mid), S);
+        if ContrastRatio(Candidate, BgRGB) >= AMinRatio then
+        begin
+          BestL := Mid;
+          Lo := Mid + 1;
+        end
+        else
+          Hi := Mid - 1;
+      end;
+      Result := ColorHLSToRGB(H, Word(BestL), S);
+      while (BestL > 0) and (ContrastRatio(Result, BgRGB) < AMinRatio) do
+      begin
+        Dec(BestL);
+        Result := ColorHLSToRGB(H, Word(BestL), S);
+      end;
+    end
+    else
+    begin
+      Lo := L;
+      Hi := 240;
+      BestL := 240;
+      while Lo <= Hi do
+      begin
+        Mid := (Lo + Hi) div 2;
+        Candidate := ColorHLSToRGB(H, Word(Mid), S);
+        if ContrastRatio(Candidate, BgRGB) >= AMinRatio then
+        begin
+          BestL := Mid;
+          Hi := Mid - 1;
+        end
+        else
+          Lo := Mid + 1;
+      end;
+      Result := ColorHLSToRGB(H, Word(BestL), S);
+      while (BestL < 240) and (ContrastRatio(Result, BgRGB) < AMinRatio) do
+      begin
+        Inc(BestL);
+        Result := ColorHLSToRGB(H, Word(BestL), S);
+      end;
+    end;
+
+    if ContrastRatio(Result, BgRGB) < AMinRatio then
+    begin
+      if ContrastRatio(clBlack, BgRGB) >= ContrastRatio(clWhite, BgRGB) then
+        Result := clBlack
+      else
+        Result := clWhite;
+    end;
+  except
+    Result := ATextColor;
   end;
 end;
 
