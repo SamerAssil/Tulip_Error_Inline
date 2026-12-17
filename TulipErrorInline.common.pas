@@ -3,7 +3,7 @@ unit TulipErrorInline.common;
 interface
 
 uses
-  System.SysUtils, System.Win.Registry, System.UITypes, System.Math, Vcl.GraphUtil,
+  System.SysUtils, System.Win.Registry, System.UITypes, System.Math, System.Generics.Collections, Vcl.GraphUtil,
   Vcl.Graphics, Winapi.Windows, Vcl.Themes, ToolsAPI;
 
 type
@@ -30,11 +30,47 @@ var
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
+procedure TrackEditorHandle(const AHandle: HWND);
+procedure RepaintAllEditors;
 
 implementation
 
 uses
   TulipErrorInline.consts;
+
+var
+  GEditorHandles: TList<HWND> = nil;
+
+procedure TrackEditorHandle(const AHandle: HWND);
+begin
+  if AHandle = 0 then
+    Exit;
+  if not Assigned(GEditorHandles) then
+    GEditorHandles := TList<HWND>.Create;
+  if not GEditorHandles.Contains(AHandle) then
+    GEditorHandles.Add(AHandle);
+end;
+
+procedure RepaintAllEditors;
+var
+  I: Integer;
+  H: HWND;
+begin
+  if not Assigned(GEditorHandles) then
+    Exit;
+
+  for I := GEditorHandles.Count - 1 downto 0 do
+  begin
+    H := GEditorHandles[I];
+    if Winapi.Windows.IsWindow(H) then
+    begin
+      Winapi.Windows.InvalidateRect(H, nil, False);
+      Winapi.Windows.UpdateWindow(H);
+    end
+    else
+      GEditorHandles.Delete(I);
+  end;
+end;
 
 procedure LoadSettings;
 var
@@ -124,5 +160,10 @@ begin
     Result := AColor;
   end;
 end;
+
+initialization
+
+finalization
+  FreeAndNil(GEditorHandles);
 
 end.

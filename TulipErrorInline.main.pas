@@ -166,7 +166,11 @@ begin
     Exit;
 
   if Assigned(Context.EditControl) and (Context.EditControl.ClientWidth > 100) then
-    EditorWidth := Context.EditControl.ClientWidth
+  begin
+    EditorWidth := Context.EditControl.ClientWidth;
+    if Context.EditControl.HandleAllocated then
+      TrackEditorHandle(Context.EditControl.Handle);
+  end
   else
     EditorWidth := 1920;
 

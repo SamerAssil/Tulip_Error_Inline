@@ -134,6 +134,7 @@ begin
   begin
     try
       FFrame.SaveSettings;
+      RepaintAllEditors;
     except
       // Guard against any unexpected failure during settings persistence
     end;
