@@ -29,6 +29,13 @@ const
   UPDATE_INTERVAL = 'UpdateInterval';
   ERROR_ALIGN = 'ErrorAlign';
   ERROR_INDENT = 'ErrorIndent';
+  CLICK_ACTION = 'ClickAction';
+  SHOW_HOVER_BUTTONS = 'ShowHoverButtons';
+  COMPACT_MULTI_ERRORS = 'CompactMultiErrors';
+  SHOW_ERROR_POPOVER = 'ShowErrorPopover';
+  SHOW_BORDER = 'ShowBorder';
+  AI_OUTPUT_TARGET = 'AIOutputTarget';
+  ENABLE_ANIMATIONS = 'EnableAnimations';
 
 implementation
 

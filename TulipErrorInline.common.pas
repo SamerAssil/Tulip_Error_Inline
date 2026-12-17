@@ -9,9 +9,34 @@ uses
 type
   TErrorMessageAlign = (eaLeft = 0, eaRight = 1);
 
+  TErrorClickAction = (
+    caCopy = 0,
+    caAskIDEAI = 1,
+    caJumpToColumn = 2,
+    caSearchOnline = 3,
+    caNone = 4
+  );
+
+  TAIOutputTarget = (
+    aoBoth = 0,
+    aoPopoverOnly = 1,
+    aoMessagesOnly = 2
+  );
+
+  TErrorItem = record
+    Text: string;
+    Severity: Integer;
+    StartCol: Integer;
+  end;
+
   TErrorLineCache = record
     Text: string;
     Severity: Integer;
+    StartCol: Integer;
+    Items: TArray<TErrorItem>;
+    FirstSeenMs: Double;
+    PrevSeverity: Integer;
+    MorphStartMs: Double;
   end;
 
   TInfoRec = record
@@ -27,6 +52,13 @@ var
   UpdateInterval: Cardinal;
   ErrorAlign: TErrorMessageAlign;
   ErrorIndent: Cardinal;
+  ErrorClickAction: TErrorClickAction;
+  ShowHoverButtons: Boolean;
+  CompactMultiErrors: Boolean;
+  ShowErrorPopover: Boolean;
+  ShowBorder: Boolean;
+  AIOutputTarget: TAIOutputTarget;
+  EnableAnimations: Boolean;
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
@@ -93,6 +125,13 @@ begin
   UpdateInterval := 1000;
   ErrorAlign := eaLeft;
   ErrorIndent := 40;
+  ErrorClickAction := caCopy;
+  ShowHoverButtons := True;
+  CompactMultiErrors := True;
+  ShowErrorPopover := True;
+  ShowBorder := False;
+  AIOutputTarget := aoBoth;
+  EnableAnimations := True;
 
   try
     Reg := TRegistry.Create(KEY_READ);
@@ -129,6 +168,39 @@ begin
 
         if Reg.ValueExists(ERROR_INDENT) then
           ErrorIndent := EnsureRange(Reg.ReadInteger(ERROR_INDENT), 0, 500);
+
+        if Reg.ValueExists(CLICK_ACTION) then
+        begin
+          var ClickVal := Reg.ReadInteger(CLICK_ACTION);
+          if (ClickVal >= Ord(Low(TErrorClickAction))) and (ClickVal <= Ord(High(TErrorClickAction))) then
+            ErrorClickAction := TErrorClickAction(ClickVal)
+          else
+            ErrorClickAction := caCopy;
+        end;
+
+        if Reg.ValueExists(SHOW_HOVER_BUTTONS) then
+          ShowHoverButtons := Reg.ReadBool(SHOW_HOVER_BUTTONS);
+
+        if Reg.ValueExists(COMPACT_MULTI_ERRORS) then
+          CompactMultiErrors := Reg.ReadBool(COMPACT_MULTI_ERRORS);
+
+        if Reg.ValueExists(SHOW_ERROR_POPOVER) then
+          ShowErrorPopover := Reg.ReadBool(SHOW_ERROR_POPOVER);
+
+        if Reg.ValueExists(SHOW_BORDER) then
+          ShowBorder := Reg.ReadBool(SHOW_BORDER);
+
+        if Reg.ValueExists(AI_OUTPUT_TARGET) then
+        begin
+          var OutVal := Reg.ReadInteger(AI_OUTPUT_TARGET);
+          if (OutVal >= Ord(Low(TAIOutputTarget))) and (OutVal <= Ord(High(TAIOutputTarget))) then
+            AIOutputTarget := TAIOutputTarget(OutVal)
+          else
+            AIOutputTarget := aoBoth;
+        end;
+
+        if Reg.ValueExists(ENABLE_ANIMATIONS) then
+          EnableAnimations := Reg.ReadBool(ENABLE_ANIMATIONS);
 
         Reg.CloseKey;
       end;
@@ -217,6 +289,7 @@ begin
 
     ColorRGBToHLS(TextRGB, H, L, S);
     BgLum := RelativeLuminance(BgRGB);
+    // WCAG threshold where black vs white gives equal contrast (~0.179)
     Darken := BgLum > 0.17912878;
 
     if Darken then
@@ -231,12 +304,13 @@ begin
         if ContrastRatio(Candidate, BgRGB) >= AMinRatio then
         begin
           BestL := Mid;
-          Lo := Mid + 1;
+          Lo := Mid + 1; // Stay as close as possible to the original lightness
         end
         else
           Hi := Mid - 1;
       end;
       Result := ColorHLSToRGB(H, Word(BestL), S);
+      // Guard against integer HLS rounding
       while (BestL > 0) and (ContrastRatio(Result, BgRGB) < AMinRatio) do
       begin
         Dec(BestL);
@@ -255,7 +329,7 @@ begin
         if ContrastRatio(Candidate, BgRGB) >= AMinRatio then
         begin
           BestL := Mid;
-          Hi := Mid - 1;
+          Hi := Mid - 1; // Stay as close as possible to the original lightness
         end
         else
           Lo := Mid + 1;
