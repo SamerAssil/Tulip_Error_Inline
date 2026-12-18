@@ -164,6 +164,7 @@
         </DCCReference>
         <DCCReference Include="TulipErrorInline.consts.pas"/>
         <DCCReference Include="TulipErrorInline.common.pas"/>
+        <DCCReference Include="TulipErrorInline.QuickFix.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

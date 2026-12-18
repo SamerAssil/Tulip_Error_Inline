@@ -57,12 +57,21 @@ type
     FPreviewGroup: TGroupBox;
     FPreviewBadge: TPanel;
     FPreviewSeverity: Integer;
+    FQuickFixGroup: TGroupBox;
+    FCbEnableQuickFix: TCheckBox;
+    FCbQuickFixConfirm: TCheckBox;
+    FCbRuleAddUnit: TCheckBox;
+    FCbRuleInitVar: TCheckBox;
+    FCbRuleRemoveUnused: TCheckBox;
+    FCbRuleInsertSemi: TCheckBox;
+    FCbRuleSuppressWarn: TCheckBox;
     FIsInitializing: Boolean;
     FIsDestroying: Boolean;
     FPreviewToken: Integer;
     FLifeToken: IFrameLifeToken;
     procedure OnColorOrStateChanged(Sender: TObject);
     procedure OnLayoutChanged(Sender: TObject);
+    procedure OnQuickFixMasterToggle(Sender: TObject);
     procedure OnPreviewBadgeClick(Sender: TObject);
     procedure UpdatePreview(const AAnimate: Boolean);
   public
@@ -153,9 +162,9 @@ begin
 
   FPreviewSeverity := 1;
 
-  // Expand frame to host Interaction & Live Preview groups without modifying the DFM
-  if Height < 552 then
-    Height := 552;
+  // Expand frame to host Interaction, Live Preview & Quick Fix groups without modifying the DFM
+  if Height < 752 then
+    Height := 752;
 
   // Click Action & Quick Buttons GroupBox
   FClickGroup := TGroupBox.Create(Self);
@@ -268,6 +277,75 @@ begin
   FPreviewBadge.Font.Style := [fsBold];
   FPreviewBadge.OnClick := OnPreviewBadgeClick;
 
+  // Quick Fix GroupBox
+  FQuickFixGroup := TGroupBox.Create(Self);
+  FQuickFixGroup.Parent := Self;
+  FQuickFixGroup.Left := 16;
+  FQuickFixGroup.Top := 546;
+  FQuickFixGroup.Width := 376;
+  FQuickFixGroup.Height := 196;
+  FQuickFixGroup.Caption := 'Quick Fix (Experimental — don''t expect miracles!)';
+
+  FCbEnableQuickFix := TCheckBox.Create(Self);
+  FCbEnableQuickFix.Parent := FQuickFixGroup;
+  FCbEnableQuickFix.Left := 19;
+  FCbEnableQuickFix.Top := 22;
+  FCbEnableQuickFix.Width := 340;
+  FCbEnableQuickFix.Caption := 'Enable Quick Fix (Master Switch)';
+  FCbEnableQuickFix.Font.Style := [fsBold];
+  FCbEnableQuickFix.Checked := EnableQuickFix;
+  FCbEnableQuickFix.OnClick := OnQuickFixMasterToggle;
+
+  FCbQuickFixConfirm := TCheckBox.Create(Self);
+  FCbQuickFixConfirm.Parent := FQuickFixGroup;
+  FCbQuickFixConfirm.Left := 32;
+  FCbQuickFixConfirm.Top := 46;
+  FCbQuickFixConfirm.Width := 326;
+  FCbQuickFixConfirm.Caption := 'Confirm with Diff preview before applying fix';
+  FCbQuickFixConfirm.Checked := QuickFixConfirmBeforeApply;
+
+  FCbRuleAddUnit := TCheckBox.Create(Self);
+  FCbRuleAddUnit.Parent := FQuickFixGroup;
+  FCbRuleAddUnit.Left := 32;
+  FCbRuleAddUnit.Top := 72;
+  FCbRuleAddUnit.Width := 326;
+  FCbRuleAddUnit.Caption := 'E2003 — Add missing unit to uses';
+  FCbRuleAddUnit.Checked := qfrAddMissingUnit in QuickFixRules;
+
+  FCbRuleInitVar := TCheckBox.Create(Self);
+  FCbRuleInitVar.Parent := FQuickFixGroup;
+  FCbRuleInitVar.Left := 32;
+  FCbRuleInitVar.Top := 96;
+  FCbRuleInitVar.Width := 326;
+  FCbRuleInitVar.Caption := 'W1036 — Initialize uninitialized variable';
+  FCbRuleInitVar.Checked := qfrInitVariable in QuickFixRules;
+
+  FCbRuleRemoveUnused := TCheckBox.Create(Self);
+  FCbRuleRemoveUnused.Parent := FQuickFixGroup;
+  FCbRuleRemoveUnused.Left := 32;
+  FCbRuleRemoveUnused.Top := 120;
+  FCbRuleRemoveUnused.Width := 326;
+  FCbRuleRemoveUnused.Caption := 'H2164 — Remove unused variable';
+  FCbRuleRemoveUnused.Checked := qfrRemoveUnusedVar in QuickFixRules;
+
+  FCbRuleInsertSemi := TCheckBox.Create(Self);
+  FCbRuleInsertSemi.Parent := FQuickFixGroup;
+  FCbRuleInsertSemi.Left := 32;
+  FCbRuleInsertSemi.Top := 144;
+  FCbRuleInsertSemi.Width := 326;
+  FCbRuleInsertSemi.Caption := 'E2029 — Insert missing semicolon '';''';
+  FCbRuleInsertSemi.Checked := qfrInsertSemicolon in QuickFixRules;
+
+  FCbRuleSuppressWarn := TCheckBox.Create(Self);
+  FCbRuleSuppressWarn.Parent := FQuickFixGroup;
+  FCbRuleSuppressWarn.Left := 32;
+  FCbRuleSuppressWarn.Top := 168;
+  FCbRuleSuppressWarn.Width := 326;
+  FCbRuleSuppressWarn.Caption := 'Wxxxx/Hxxxx — Suppress warning on line ({$WARN})';
+  FCbRuleSuppressWarn.Checked := qfrSuppressWarning in QuickFixRules;
+
+  OnQuickFixMasterToggle(nil);
+
   // Bind live UI events
   cbxErrorFontColor.OnChange := OnColorOrStateChanged;
   cbxWarningFontColor.OnChange := OnColorOrStateChanged;
@@ -319,6 +397,21 @@ begin
     Exit;
 
   UpdatePreview(True);
+end;
+
+procedure TTulipErrorInlineFrame.OnQuickFixMasterToggle(Sender: TObject);
+var
+  MasterOn: Boolean;
+begin
+  if not Assigned(FCbEnableQuickFix) then
+    Exit;
+  MasterOn := FCbEnableQuickFix.Checked;
+  if Assigned(FCbQuickFixConfirm) then FCbQuickFixConfirm.Enabled := MasterOn;
+  if Assigned(FCbRuleAddUnit) then FCbRuleAddUnit.Enabled := MasterOn;
+  if Assigned(FCbRuleInitVar) then FCbRuleInitVar.Enabled := MasterOn;
+  if Assigned(FCbRuleRemoveUnused) then FCbRuleRemoveUnused.Enabled := MasterOn;
+  if Assigned(FCbRuleInsertSemi) then FCbRuleInsertSemi.Enabled := MasterOn;
+  if Assigned(FCbRuleSuppressWarn) then FCbRuleSuppressWarn.Enabled := MasterOn;
 end;
 
 procedure TTulipErrorInlineFrame.OnPreviewBadgeClick(Sender: TObject);
@@ -530,6 +623,27 @@ begin
           if Assigned(FCbEnableAnimations) then
             EnableAnimations := FCbEnableAnimations.Checked;
           Reg.WriteBool(ENABLE_ANIMATIONS, EnableAnimations);
+
+          if Assigned(FCbEnableQuickFix) then
+            EnableQuickFix := FCbEnableQuickFix.Checked;
+          Reg.WriteBool(ENABLE_QUICK_FIX, EnableQuickFix);
+
+          if Assigned(FCbQuickFixConfirm) then
+            QuickFixConfirmBeforeApply := FCbQuickFixConfirm.Checked;
+          Reg.WriteBool(QUICK_FIX_CONFIRM, QuickFixConfirmBeforeApply);
+
+          QuickFixRules := [];
+          if Assigned(FCbRuleAddUnit) and FCbRuleAddUnit.Checked then Include(QuickFixRules, qfrAddMissingUnit);
+          if Assigned(FCbRuleInitVar) and FCbRuleInitVar.Checked then Include(QuickFixRules, qfrInitVariable);
+          if Assigned(FCbRuleRemoveUnused) and FCbRuleRemoveUnused.Checked then Include(QuickFixRules, qfrRemoveUnusedVar);
+          if Assigned(FCbRuleInsertSemi) and FCbRuleInsertSemi.Checked then Include(QuickFixRules, qfrInsertSemicolon);
+          if Assigned(FCbRuleSuppressWarn) and FCbRuleSuppressWarn.Checked then Include(QuickFixRules, qfrSuppressWarning);
+
+          var RulesMask: Integer := 0;
+          for var R := Low(TQuickFixRule) to High(TQuickFixRule) do
+            if R in QuickFixRules then
+              RulesMask := RulesMask or (1 shl Ord(R));
+          Reg.WriteInteger(QUICK_FIX_RULES, RulesMask);
 
           if Assigned(FCbxAIOutput) and
              (FCbxAIOutput.ItemIndex >= Ord(Low(TAIOutputTarget))) and

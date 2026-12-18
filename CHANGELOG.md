@@ -1,4 +1,8 @@
-## [Unreleased] - 2026-10-27
+## [Unreleased]
+
+### 🚀 Features
+- **(quick-fix)** Add experimental Quick Fix engine (`TulipErrorInline.QuickFix.pas`) with master switch, per-rule toggles, hover Diff preview, optional confirmation dialog (`Apply / Cancel`), and undoable edits (`CreateUndoableWriter` + inline `Undo` button).
+- **(quick-fix)** Support `E2003` (missing `uses` unit), `W1036` (initialize variable), `H2164` (remove unused variable), `E2029`/`E2066` (insert missing `;` before trailing comments), and local `{$WARN}`/`{$HINTS}` suppression.
 
 ### 🐛 Bug Fixes & Stability Hardening
 
