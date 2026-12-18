@@ -173,7 +173,7 @@ begin
   FClickGroup.Top := 256;
   FClickGroup.Width := 376;
   FClickGroup.Height := 210;
-  FClickGroup.Caption := 'Interaction & Display (Shift+Click: AI, Ctrl+Click: Web)';
+  FClickGroup.Caption := 'Interaction && Display (Shift+Click: AI, Ctrl+Click: Web)';
 
   FLblClickAction := TLabel.Create(Self);
   FLblClickAction.Parent := FClickGroup;
@@ -269,7 +269,7 @@ begin
   FPreviewBadge.BorderStyle := bsNone;
   FPreviewBadge.Cursor := crHandPoint;
   FPreviewBadge.Height := 26;
-  FPreviewBadge.Width := 244;
+  FPreviewBadge.Width := 340;
   FPreviewBadge.Top := 24;
   FPreviewBadge.Left := 14;
   FPreviewBadge.Font.Name := 'Consolas';
@@ -284,7 +284,7 @@ begin
   FQuickFixGroup.Top := 546;
   FQuickFixGroup.Width := 376;
   FQuickFixGroup.Height := 196;
-  FQuickFixGroup.Caption := 'Quick Fix (Experimental — don''t expect miracles!)';
+  FQuickFixGroup.Caption := 'Quick Fix (Experimental '#$2014' don''t expect miracles!)';
 
   FCbEnableQuickFix := TCheckBox.Create(Self);
   FCbEnableQuickFix.Parent := FQuickFixGroup;
@@ -309,7 +309,7 @@ begin
   FCbRuleAddUnit.Left := 32;
   FCbRuleAddUnit.Top := 72;
   FCbRuleAddUnit.Width := 326;
-  FCbRuleAddUnit.Caption := 'E2003 — Add missing unit to uses';
+  FCbRuleAddUnit.Caption := 'E2003 '#$2014' Add missing unit to uses';
   FCbRuleAddUnit.Checked := qfrAddMissingUnit in QuickFixRules;
 
   FCbRuleInitVar := TCheckBox.Create(Self);
@@ -317,7 +317,7 @@ begin
   FCbRuleInitVar.Left := 32;
   FCbRuleInitVar.Top := 96;
   FCbRuleInitVar.Width := 326;
-  FCbRuleInitVar.Caption := 'W1036 — Initialize uninitialized variable';
+  FCbRuleInitVar.Caption := 'W1036 '#$2014' Initialize uninitialized variable';
   FCbRuleInitVar.Checked := qfrInitVariable in QuickFixRules;
 
   FCbRuleRemoveUnused := TCheckBox.Create(Self);
@@ -325,7 +325,7 @@ begin
   FCbRuleRemoveUnused.Left := 32;
   FCbRuleRemoveUnused.Top := 120;
   FCbRuleRemoveUnused.Width := 326;
-  FCbRuleRemoveUnused.Caption := 'H2164 — Remove unused variable';
+  FCbRuleRemoveUnused.Caption := 'H2164 '#$2014' Remove unused variable';
   FCbRuleRemoveUnused.Checked := qfrRemoveUnusedVar in QuickFixRules;
 
   FCbRuleInsertSemi := TCheckBox.Create(Self);
@@ -333,7 +333,7 @@ begin
   FCbRuleInsertSemi.Left := 32;
   FCbRuleInsertSemi.Top := 144;
   FCbRuleInsertSemi.Width := 326;
-  FCbRuleInsertSemi.Caption := 'E2029 — Insert missing semicolon '';''';
+  FCbRuleInsertSemi.Caption := 'E2029 '#$2014' Insert missing semicolon '';''';
   FCbRuleInsertSemi.Checked := qfrInsertSemicolon in QuickFixRules;
 
   FCbRuleSuppressWarn := TCheckBox.Create(Self);
@@ -341,7 +341,7 @@ begin
   FCbRuleSuppressWarn.Left := 32;
   FCbRuleSuppressWarn.Top := 168;
   FCbRuleSuppressWarn.Width := 326;
-  FCbRuleSuppressWarn.Caption := 'Wxxxx/Hxxxx — Suppress warning on line ({$WARN})';
+  FCbRuleSuppressWarn.Caption := 'Wxxxx/Hxxxx '#$2014' Suppress warning on line ({$WARN})';
   FCbRuleSuppressWarn.Checked := qfrSuppressWarning in QuickFixRules;
 
   OnQuickFixMasterToggle(nil);

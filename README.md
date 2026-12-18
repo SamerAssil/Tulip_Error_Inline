@@ -12,7 +12,11 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 
 
 
-<img width="773" height="573" alt="Screenshot 2026-06-01 at 19 00 22" src="https://github.com/user-attachments/assets/4dbf21d7-7aa3-4ed9-b5d7-b421a8b3f457" />
+<img alt="Inline Error & Popover" src="assets/inline-popover.png" />
+
+<img alt="Quick Fix Diff Preview" src="assets/quickfix-preview.png" />
+
+<img alt="Tulip Error Inline Options" src="assets/options-v2.png" />
 
 ## ✨ Features
 * **Inline Display:** Shows compiler errors, warnings, and hints directly at the end of the line in the active code editor.
@@ -79,7 +83,11 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 
 
 
-<img width="773" height="573" alt="Screenshot 2026-06-01 at 19 00 22" src="https://github.com/user-attachments/assets/4dbf21d7-7aa3-4ed9-b5d7-b421a8b3f457" />
+<img alt="Inline Error & Popover" src="assets/inline-popover.png" />
+
+<img alt="Quick Fix Diff Preview" src="assets/quickfix-preview.png" />
+
+<img alt="Tulip Error Inline Options" src="assets/options-v2.png" />
 ## ✨ الميزات
 * **عرض مدمج (Inline Display):** يعرض أخطاء المترجم (Compiler errors)، والتحذيرات، والتلميحات مباشرة في نهاية السطر البرمجي داخل محرر الأكواد النشط.
 * **تجربة حديثة:** يوفر تجربة كتابة أكواد مشابهة للمحررات الحديثة مثل VS Code أو Visual Studio.
@@ -116,7 +124,7 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 <img width="914" height="660" alt="Screenshot 2026-03-18 at 23 24 42" src="https://github.com/user-attachments/assets/8cb54f9b-a2e9-47a3-b799-c63096c9717f" />
 
 
-## 🛠️ الاستخدام![Uploading Screenshot 2026-03-18 at 23.24.42.png…]()
+## 🛠️ الاستخدام
 
 بمجرد التثبيت، تعمل الإضافة تلقائياً بشكل مباشر.
 - تاكد من هذا الخيار ( موضح في الصورة ) .

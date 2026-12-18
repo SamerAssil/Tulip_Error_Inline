@@ -1,4 +1,4 @@
-## [Unreleased]
+## [2.0.0.0] - 2026-12-18
 
 ### 🚀 Features
 - **(quick-fix)** Add experimental Quick Fix engine (`TulipErrorInline.QuickFix.pas`) with master switch, per-rule toggles, hover Diff preview, optional confirmation dialog (`Apply / Cancel`), and undoable edits (`CreateUndoableWriter` + inline `Undo` button).
