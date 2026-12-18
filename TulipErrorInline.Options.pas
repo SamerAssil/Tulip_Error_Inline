@@ -15,13 +15,19 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
-  System.win.Registry, System.Math, ToolsAPI,
+  System.SyncObjs, System.Win.Registry, System.Math, ToolsAPI,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls,
   Vcl.NumberBox,
   Tulip.FluentMotion.VCL,
   TulipErrorInline.common;
 
 type
+  IFrameLifeToken = interface
+    ['{D7E8A5B1-3F42-4B9E-8C1A-9F2D4E6C1A01}']
+    function IsAlive: Boolean;
+    procedure Invalidate;
+  end;
+
   TTulipErrorInlineFrame = class(TFrame)
     GroupBox1: TGroupBox;
     cbxErrorFontColor: TColorBox;
@@ -53,6 +59,8 @@ type
     FPreviewSeverity: Integer;
     FIsInitializing: Boolean;
     FIsDestroying: Boolean;
+    FPreviewToken: Integer;
+    FLifeToken: IFrameLifeToken;
     procedure OnColorOrStateChanged(Sender: TObject);
     procedure OnLayoutChanged(Sender: TObject);
     procedure OnPreviewBadgeClick(Sender: TObject);
@@ -91,6 +99,34 @@ implementation
 
 uses TulipErrorInline.consts;
 
+type
+  TFrameLifeToken = class(TInterfacedObject, IFrameLifeToken)
+  private
+    FAlive: Integer;
+  public
+    constructor Create;
+    function IsAlive: Boolean;
+    procedure Invalidate;
+  end;
+
+{ TFrameLifeToken }
+
+constructor TFrameLifeToken.Create;
+begin
+  inherited Create;
+  FAlive := 1;
+end;
+
+function TFrameLifeToken.IsAlive: Boolean;
+begin
+  Result := TInterlocked.CompareExchange(FAlive, 0, 0) <> 0;
+end;
+
+procedure TFrameLifeToken.Invalidate;
+begin
+  TInterlocked.Exchange(FAlive, 0);
+end;
+
 { TTulipErrorInlineFrame }
 
 procedure TTulipErrorInlineFrame.LoadSettings;
@@ -101,6 +137,11 @@ end;
 destructor TTulipErrorInlineFrame.Destroy;
 begin
   FIsDestroying := True;
+  if Assigned(FLifeToken) then
+  begin
+    FLifeToken.Invalidate;
+    FLifeToken := nil;
+  end;
   StopAllAnimations;
   inherited Destroy;
 end;
@@ -242,11 +283,14 @@ end;
 
 procedure TTulipErrorInlineFrame.StopAllAnimations;
 begin
+  Inc(FPreviewToken);
   try
     if Assigned(FPreviewBadge) then FPreviewBadge.StopMotion;
     if Assigned(edtUpdateInterval) then edtUpdateInterval.StopMotion;
     if Assigned(edtIndent) then edtIndent.StopMotion;
   except
+    on E: Exception do
+      OutputDebugString(PChar('TulipErrorInline.StopAllAnimations: ' + E.Message));
   end;
 end;
 
@@ -281,12 +325,23 @@ procedure TTulipErrorInlineFrame.OnPreviewBadgeClick(Sender: TObject);
 var
   PrevCaption: string;
   PrevFontColor, PrevBgColor, GreenBg: TColor;
+  Token: Integer;
+  LifeToken: IFrameLifeToken;
 begin
-  if not Assigned(FPreviewBadge) or not Assigned(FCbxClickAction) then
+  if FIsDestroying or (not Assigned(FPreviewBadge)) or (not Assigned(FCbxClickAction)) then
     Exit;
 
   if FCbxClickAction.ItemIndex = Ord(caNone) then
     Exit;
+
+  // Guard against rapid double/triple clicks capturing mid-animation state
+  FPreviewBadge.StopMotion;
+  UpdatePreview(False);
+  Inc(FPreviewToken);
+  Token := FPreviewToken;
+  if not Assigned(FLifeToken) then
+    FLifeToken := TFrameLifeToken.Create;
+  LifeToken := FLifeToken;
 
   PrevCaption := FPreviewBadge.Caption;
   PrevFontColor := FPreviewBadge.Font.Color;
@@ -312,7 +367,7 @@ begin
       .WithEase(TFluentEase.OutCubic)
       .OnComplete(procedure
         begin
-          if (not FIsDestroying) and Assigned(FPreviewBadge) then
+          if LifeToken.IsAlive and (not FIsDestroying) and (Token = FPreviewToken) and Assigned(FPreviewBadge) then
           begin
             FPreviewBadge.Caption := PrevCaption;
             FPreviewBadge.Font.Color := PrevFontColor;
@@ -414,82 +469,87 @@ begin
       Reg.RootKey := HKEY_CURRENT_USER;
       if Reg.OpenKey(REG_KEY, True) then
       begin
-        ErrorInfo.Color := cbxErrorFontColor.Selected;
-        Reg.WriteInteger(FONT_COLOR_ERROR, Integer(ErrorInfo.Color));
+        try
+          ErrorInfo.Color := cbxErrorFontColor.Selected;
+          Reg.WriteInteger(FONT_COLOR_ERROR, Integer(ErrorInfo.Color));
 
-        ErrorInfo.Enabled := cbErrorEnabled.Checked;
-        Reg.WriteBool(ENABLED_ERROR, ErrorInfo.Enabled);
+          ErrorInfo.Enabled := cbErrorEnabled.Checked;
+          Reg.WriteBool(ENABLED_ERROR, ErrorInfo.Enabled);
 
-        WarningInfo.Color := cbxWarningFontColor.Selected;
-        Reg.WriteInteger(FONT_COLOR_WARNING, Integer(WarningInfo.Color));
+          WarningInfo.Color := cbxWarningFontColor.Selected;
+          Reg.WriteInteger(FONT_COLOR_WARNING, Integer(WarningInfo.Color));
 
-        WarningInfo.Enabled := cbWarningEnabled.Checked;
-        Reg.WriteBool(ENABLED_WARNING, WarningInfo.Enabled);
+          WarningInfo.Enabled := cbWarningEnabled.Checked;
+          Reg.WriteBool(ENABLED_WARNING, WarningInfo.Enabled);
 
-        HintInfo.Color := cbxHintFontColor.Selected;
-        Reg.WriteInteger(FONT_COLOR_HINT, Integer(HintInfo.Color));
+          HintInfo.Color := cbxHintFontColor.Selected;
+          Reg.WriteInteger(FONT_COLOR_HINT, Integer(HintInfo.Color));
 
-        HintInfo.Enabled := cbHintEnabled.Checked;
-        Reg.WriteBool(ENABLED_HINT, HintInfo.Enabled);
+          HintInfo.Enabled := cbHintEnabled.Checked;
+          Reg.WriteBool(ENABLED_HINT, HintInfo.Enabled);
 
-        UpdateInterval := EnsureRange(Trunc(edtUpdateInterval.Value), 100, 60000);
-        Reg.WriteInteger(UPDATE_INTERVAL, UpdateInterval);
+          UpdateInterval := EnsureRange(Trunc(edtUpdateInterval.Value), 100, 60000);
+          Reg.WriteInteger(UPDATE_INTERVAL, UpdateInterval);
 
-        if (cbErrorAlign.ItemIndex >= Ord(Low(TErrorMessageAlign))) and
-           (cbErrorAlign.ItemIndex <= Ord(High(TErrorMessageAlign))) then
-          ErrorAlign := TErrorMessageAlign(cbErrorAlign.ItemIndex)
-        else
-          ErrorAlign := eaLeft;
+          if (cbErrorAlign.ItemIndex >= Ord(Low(TErrorMessageAlign))) and
+             (cbErrorAlign.ItemIndex <= Ord(High(TErrorMessageAlign))) then
+            ErrorAlign := TErrorMessageAlign(cbErrorAlign.ItemIndex)
+          else
+            ErrorAlign := eaLeft;
 
-        Reg.WriteInteger(ERROR_ALIGN, Ord(ErrorAlign));
+          Reg.WriteInteger(ERROR_ALIGN, Ord(ErrorAlign));
 
-        ErrorIndent := EnsureRange(Trunc(edtIndent.Value), 0, 500);
-        Reg.WriteInteger(ERROR_INDENT, ErrorIndent);
+          ErrorIndent := EnsureRange(Trunc(edtIndent.Value), 0, 500);
+          Reg.WriteInteger(ERROR_INDENT, ErrorIndent);
 
-        if Assigned(FCbxClickAction) and
-           (FCbxClickAction.ItemIndex >= Ord(Low(TErrorClickAction))) and
-           (FCbxClickAction.ItemIndex <= Ord(High(TErrorClickAction))) then
-          ErrorClickAction := TErrorClickAction(FCbxClickAction.ItemIndex)
-        else
-          ErrorClickAction := caCopy;
+          if Assigned(FCbxClickAction) and
+             (FCbxClickAction.ItemIndex >= Ord(Low(TErrorClickAction))) and
+             (FCbxClickAction.ItemIndex <= Ord(High(TErrorClickAction))) then
+            ErrorClickAction := TErrorClickAction(FCbxClickAction.ItemIndex)
+          else
+            ErrorClickAction := caCopy;
 
-        Reg.WriteInteger(CLICK_ACTION, Ord(ErrorClickAction));
+          Reg.WriteInteger(CLICK_ACTION, Ord(ErrorClickAction));
 
-        if Assigned(FCbShowHoverButtons) then
-          ShowHoverButtons := FCbShowHoverButtons.Checked;
-        Reg.WriteBool(SHOW_HOVER_BUTTONS, ShowHoverButtons);
+          if Assigned(FCbShowHoverButtons) then
+            ShowHoverButtons := FCbShowHoverButtons.Checked;
+          Reg.WriteBool(SHOW_HOVER_BUTTONS, ShowHoverButtons);
 
-        if Assigned(FCbCompactMultiErrors) then
-          CompactMultiErrors := FCbCompactMultiErrors.Checked;
-        Reg.WriteBool(COMPACT_MULTI_ERRORS, CompactMultiErrors);
+          if Assigned(FCbCompactMultiErrors) then
+            CompactMultiErrors := FCbCompactMultiErrors.Checked;
+          Reg.WriteBool(COMPACT_MULTI_ERRORS, CompactMultiErrors);
 
-        if Assigned(FCbShowErrorPopover) then
-          ShowErrorPopover := FCbShowErrorPopover.Checked;
-        Reg.WriteBool(SHOW_ERROR_POPOVER, ShowErrorPopover);
+          if Assigned(FCbShowErrorPopover) then
+            ShowErrorPopover := FCbShowErrorPopover.Checked;
+          Reg.WriteBool(SHOW_ERROR_POPOVER, ShowErrorPopover);
 
-        if Assigned(FCbShowBorder) then
-          ShowBorder := FCbShowBorder.Checked;
-        Reg.WriteBool(SHOW_BORDER, ShowBorder);
+          if Assigned(FCbShowBorder) then
+            ShowBorder := FCbShowBorder.Checked;
+          Reg.WriteBool(SHOW_BORDER, ShowBorder);
 
-        if Assigned(FCbEnableAnimations) then
-          EnableAnimations := FCbEnableAnimations.Checked;
-        Reg.WriteBool(ENABLE_ANIMATIONS, EnableAnimations);
+          if Assigned(FCbEnableAnimations) then
+            EnableAnimations := FCbEnableAnimations.Checked;
+          Reg.WriteBool(ENABLE_ANIMATIONS, EnableAnimations);
 
-        if Assigned(FCbxAIOutput) and
-           (FCbxAIOutput.ItemIndex >= Ord(Low(TAIOutputTarget))) and
-           (FCbxAIOutput.ItemIndex <= Ord(High(TAIOutputTarget))) then
-          AIOutputTarget := TAIOutputTarget(FCbxAIOutput.ItemIndex)
-        else
-          AIOutputTarget := aoBoth;
-        Reg.WriteInteger(AI_OUTPUT_TARGET, Ord(AIOutputTarget));
-
-        Reg.CloseKey;
-      end;
+          if Assigned(FCbxAIOutput) and
+             (FCbxAIOutput.ItemIndex >= Ord(Low(TAIOutputTarget))) and
+             (FCbxAIOutput.ItemIndex <= Ord(High(TAIOutputTarget))) then
+            AIOutputTarget := TAIOutputTarget(FCbxAIOutput.ItemIndex)
+          else
+            AIOutputTarget := aoBoth;
+          Reg.WriteInteger(AI_OUTPUT_TARGET, Ord(AIOutputTarget));
+        finally
+          Reg.CloseKey;
+        end;
+      end
+      else
+        OutputDebugString(PChar('TulipErrorInline.SaveSettings: Failed to open registry key for writing.'));
     finally
       Reg.Free;
     end;
   except
-    // Safeguard to prevent IDE Options dialog crashes
+    on E: Exception do
+      OutputDebugString(PChar('TulipErrorInline.SaveSettings error: ' + E.Message));
   end;
 end;
 
@@ -519,6 +579,8 @@ begin
   if AFrame is TTulipErrorInlineFrame then
   begin
     FFrame := TTulipErrorInlineFrame(AFrame);
+    if not Assigned(FFrame.FLifeToken) then
+      FFrame.FLifeToken := TFrameLifeToken.Create;
     FFrame.FIsInitializing := True;
     try
       FFrame.LoadSettings;

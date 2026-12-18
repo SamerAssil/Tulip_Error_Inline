@@ -39,9 +39,12 @@ type
   TTulipAINotifier = class(TNotifierObject, IOTAAIServicesNotifier)
   private
     FDetached: Integer; // 0 = active, 1 = detached (atomic via TInterlocked)
+    FLock: TCriticalSection;
     FOnResponse: TAIResponseCallback;
+    procedure DispatchResponse(const AMessage: string; const ARequestID: TGUID; const AIsError: Boolean);
   public
     constructor Create(const AOnResponse: TAIResponseCallback);
+    destructor Destroy; override;
     procedure Detach;
     procedure Answer(const AMessage: string; const ARequestID: TGUID);
     procedure Error(const AMessage: string; const ARequestID: TGUID);
@@ -207,17 +210,35 @@ end;
 constructor TTulipAINotifier.Create(const AOnResponse: TAIResponseCallback);
 begin
   inherited Create;
+  FLock := TCriticalSection.Create;
   FDetached := 0;
   FOnResponse := AOnResponse;
+end;
+
+destructor TTulipAINotifier.Destroy;
+begin
+  Detach;
+  FreeAndNil(FLock);
+  inherited Destroy;
 end;
 
 procedure TTulipAINotifier.Detach;
 begin
   TInterlocked.Exchange(FDetached, 1);
-  FOnResponse := nil;
+  if Assigned(FLock) then
+  begin
+    FLock.Acquire;
+    try
+      FOnResponse := nil;
+    finally
+      FLock.Release;
+    end;
+  end
+  else
+    FOnResponse := nil;
 end;
 
-procedure TTulipAINotifier.Answer(const AMessage: string; const ARequestID: TGUID);
+procedure TTulipAINotifier.DispatchResponse(const AMessage: string; const ARequestID: TGUID; const AIsError: Boolean);
 var
   SelfRef: IOTAAIServicesNotifier;
 begin
@@ -231,35 +252,37 @@ begin
     var
       Callback: TAIResponseCallback;
     begin
-      if TInterlocked.CompareExchange(FDetached, 0, 0) <> 0 then
-        Exit;
-      Callback := FOnResponse;
-      if Assigned(Callback) then
-        Callback(AMessage, ARequestID, False);
-      SelfRef := nil;
+      try
+        if TInterlocked.CompareExchange(FDetached, 0, 0) <> 0 then
+          Exit;
+        if Assigned(FLock) then
+        begin
+          FLock.Acquire;
+          try
+            Callback := FOnResponse;
+          finally
+            FLock.Release;
+          end;
+        end
+        else
+          Callback := FOnResponse;
+
+        if Assigned(Callback) then
+          Callback(AMessage, ARequestID, AIsError);
+      finally
+        SelfRef := nil;
+      end;
     end);
 end;
 
-procedure TTulipAINotifier.Error(const AMessage: string; const ARequestID: TGUID);
-var
-  SelfRef: IOTAAIServicesNotifier;
+procedure TTulipAINotifier.Answer(const AMessage: string; const ARequestID: TGUID);
 begin
-  if TInterlocked.CompareExchange(FDetached, 0, 0) <> 0 then
-    Exit;
+  DispatchResponse(AMessage, ARequestID, False);
+end;
 
-  SelfRef := Self;
-  TThread.Queue(nil,
-    procedure
-    var
-      Callback: TAIResponseCallback;
-    begin
-      if TInterlocked.CompareExchange(FDetached, 0, 0) <> 0 then
-        Exit;
-      Callback := FOnResponse;
-      if Assigned(Callback) then
-        Callback(AMessage, ARequestID, True);
-      SelfRef := nil;
-    end);
+procedure TTulipAINotifier.Error(const AMessage: string; const ARequestID: TGUID);
+begin
+  DispatchResponse(AMessage, ARequestID, True);
 end;
 
 procedure TTulipAINotifier.ModelsLoaded(const AModels: TArray<string>; const ARequestID: TGUID);
@@ -641,21 +664,28 @@ end;
 procedure TTulipErrorInline.ShowAIResponseInPopover(const ALineNum: Integer; const ABody: string; const AIsError: Boolean);
 var
   HitInfo: TPaintedErrorHit;
-  TopLeftPt, BotRightPt: TPoint;
+  TopLeftPt, BotRightPt, CursorPt: TPoint;
   ScreenRect: TRect;
   AIItems: TArray<TErrorItem>;
 begin
   if (ALineNum < 0) or (FLastEditorHandle = 0) or not Winapi.Windows.IsWindow(FLastEditorHandle) then
     Exit;
 
-  if not Assigned(FVisibleHits) or not FVisibleHits.TryGetValue(ALineNum, HitInfo) then
+  if Assigned(FVisibleHits) and FVisibleHits.TryGetValue(ALineNum, HitInfo) then
+  begin
+    TopLeftPt := HitInfo.PillRect.TopLeft;
+    BotRightPt := HitInfo.PillRect.BottomRight;
+    Winapi.Windows.ClientToScreen(FLastEditorHandle, TopLeftPt);
+    Winapi.Windows.ClientToScreen(FLastEditorHandle, BotRightPt);
+    ScreenRect := TRect.Create(TopLeftPt, BotRightPt);
+  end
+  else if Winapi.Windows.GetCursorPos(CursorPt) then
+    ScreenRect := TRect.Create(CursorPt.X, CursorPt.Y, CursorPt.X + 200, CursorPt.Y + 20)
+  else
+  begin
+    WriteToAIMessageView(Format('Tulip AI (Line %d):', [ALineNum]), ABody);
     Exit;
-
-  TopLeftPt := HitInfo.PillRect.TopLeft;
-  BotRightPt := HitInfo.PillRect.BottomRight;
-  Winapi.Windows.ClientToScreen(FLastEditorHandle, TopLeftPt);
-  Winapi.Windows.ClientToScreen(FLastEditorHandle, BotRightPt);
-  ScreenRect := TRect.Create(TopLeftPt, BotRightPt);
+  end;
 
   SetLength(AIItems, 1);
   if AIsError then
@@ -785,7 +815,7 @@ begin
       if Supports(BorlandIDEServices, IOTAEditorServices, EdServices) then
       begin
         TopBuf := EdServices.TopBuffer;
-        if Assigned(TopBuf) then
+        if Assigned(TopBuf) and (FLastFile.IsEmpty or SameText(TopBuf.FileName, FLastFile)) then
         begin
           Reader := TopBuf.CreateReader;
           if Assigned(Reader) then
@@ -969,22 +999,51 @@ var
   EdServices: IOTAEditorServices;
   TopView: IOTAEditView;
   EditPos: TOTAEditPos;
-  SearchUrl: string;
+  SearchUrl, QueryText: string;
+  Plugin: IOTAAIPlugin;
+  ReqID: TGUID;
+  ShellRes: HINST;
+
+  procedure ShowFeedback(const AText: string);
+  begin
+    FFeedbackLine := ALineNum;
+    FFeedbackStartMs := NowMs;
+    FFeedbackText := AText;
+    EnsureAnimTimerRunning;
+    InvalidateLine(ALineNum, True);
+  end;
+
+  function TryCopyToClipboard(const AText: string): Boolean;
+  var
+    Tries: Integer;
+  begin
+    Result := False;
+    for Tries := 1 to 3 do
+    begin
+      try
+        Clipboard.AsText := AText;
+        Exit(True);
+      except
+        Sleep(20);
+      end;
+    end;
+  end;
+
 begin
   HidePopoverSafe;
   try
     case AAction of
       caCopy:
         begin
-          Clipboard.AsText := FormatAllLineErrors(AErrorData);
-          FFeedbackLine := ALineNum;
-          FFeedbackStartMs := NowMs;
-          if Length(AErrorData.Items) > 1 then
-            FFeedbackText := Format(#$2713' Copied (%d)', [Length(AErrorData.Items)])
+          if TryCopyToClipboard(FormatAllLineErrors(AErrorData)) then
+          begin
+            if Length(AErrorData.Items) > 1 then
+              ShowFeedback(Format(#$2713' Copied (%d)', [Length(AErrorData.Items)]))
+            else
+              ShowFeedback(#$2713' Copied');
+          end
           else
-            FFeedbackText := #$2713' Copied';
-          EnsureAnimTimerRunning;
-          InvalidateLine(ALineNum, True);
+            ShowFeedback('Clipboard Busy');
         end;
 
       caAskIDEAI:
@@ -993,7 +1052,7 @@ begin
           if FAIPendingLine = ALineNum then
             Exit;
 
-          var Plugin := FindActiveAIPlugin;
+          Plugin := FindActiveAIPlugin;
           if Assigned(Plugin) then
           begin
             DetachAINotifier(True);
@@ -1005,30 +1064,43 @@ begin
               if FAINotifierIndex < 0 then
               begin
                 DetachAINotifier(False);
+                ShowFeedback('AI Unavailable');
                 Exit;
               end;
+
               FAIPendingLine := ALineNum;
               FAIPendingStartTick := GetTickCount64;
-              FAIPendingRequestID := Plugin.Chat(BuildKaiPrompt(ALineNum, AErrorData));
-              EnsureAnimTimerRunning;
-              InvalidateLine(ALineNum, True);
+              FAIPendingRequestID := TGUID.Empty;
+
+              ReqID := Plugin.Chat(BuildKaiPrompt(ALineNum, AErrorData));
+              if ReqID = TGUID.Empty then
+              begin
+                // If response arrived synchronously, FAINotifierObj is already detached
+                if Assigned(FAINotifierObj) then
+                begin
+                  DetachAINotifier(False);
+                  ShowFeedback('AI Request Rejected');
+                end;
+                Exit;
+              end;
+
+              if Assigned(FAINotifierObj) then
+              begin
+                FAIPendingRequestID := ReqID;
+                EnsureAnimTimerRunning;
+                InvalidateLine(ALineNum, True);
+              end;
             except
               DetachAINotifier(True);
-              FFeedbackLine := ALineNum;
-              FFeedbackStartMs := NowMs;
-              FFeedbackText := 'AI Request Failed';
-              EnsureAnimTimerRunning;
-              InvalidateLine(ALineNum, True);
+              ShowFeedback('AI Request Failed');
             end;
           end
           else
           begin
-            Clipboard.AsText := BuildKaiPrompt(ALineNum, AErrorData);
-            FFeedbackLine := ALineNum;
-            FFeedbackStartMs := NowMs;
-            FFeedbackText := #$2713' Prompt Copied';
-            EnsureAnimTimerRunning;
-            InvalidateLine(ALineNum, True);
+            if TryCopyToClipboard(BuildKaiPrompt(ALineNum, AErrorData)) then
+              ShowFeedback(#$2713' Prompt Copied')
+            else
+              ShowFeedback('Clipboard Busy');
           end;
         end;
 
@@ -1049,16 +1121,20 @@ begin
 
       caSearchOnline:
         begin
+          QueryText := ('Delphi ' + AErrorData.Text).Substring(0, 400);
           SearchUrl := 'https://www.google.com/search?q=' +
-            TNetEncoding.URL.Encode('Delphi ' + AErrorData.Text);
-          ShellExecute(0, 'open', PChar(SearchUrl), nil, nil, SW_SHOWNORMAL);
+            TNetEncoding.URL.Encode(QueryText);
+          ShellRes := ShellExecute(0, 'open', PChar(SearchUrl), nil, nil, SW_SHOWNORMAL);
+          if ShellRes <= 32 then
+            ShowFeedback('Browser Launch Failed');
         end;
 
       caNone:
         ;
     end;
   except
-    // Isolate any clipboard/shell/OTA failure from the IDE
+    on E: Exception do
+      OutputDebugString(PChar('TulipErrorInline.ExecuteClickAction: ' + E.Message));
   end;
 end;
 
@@ -1091,19 +1167,36 @@ var
 
 begin
   try
-    if not Assigned(FLineCache) or (FLineCache.Count = 0) or
-       (FLastEditorHandle = 0) or not Winapi.Windows.IsWindow(FLastEditorHandle) then
-    begin
-      HidePopoverSafe;
-      if Assigned(FAnimTimer) then
-        FAnimTimer.Enabled := False;
-      Exit;
-    end;
-
     NowTick := GetTickCount64;
     CurMs := NowMs;
     HasActiveAnim := False;
     NeedsFlush := False;
+
+    // Enforce 30s safety timeout on pending AI requests even if FLineCache becomes empty
+    if FAIPendingLine >= 0 then
+    begin
+      if (NowTick >= FAIPendingStartTick) and ((NowTick - FAIPendingStartTick) >= AI_TIMEOUT_MS) then
+      begin
+        TimedOutLine := FAIPendingLine;
+        DetachAINotifier(True);
+        FFeedbackLine := TimedOutLine;
+        FFeedbackStartMs := CurMs;
+        FFeedbackText := 'AI Timeout';
+        HasActiveAnim := True;
+        MarkLineDirty(TimedOutLine);
+      end
+      else
+        HasActiveAnim := True;
+    end;
+
+    if not Assigned(FLineCache) or (FLineCache.Count = 0) or
+       (FLastEditorHandle = 0) or not Winapi.Windows.IsWindow(FLastEditorHandle) then
+    begin
+      HidePopoverSafe;
+      if (not HasActiveAnim) and Assigned(FAnimTimer) then
+        FAnimTimer.Enabled := False;
+      Exit;
+    end;
 
     // Auto-dismiss stuck hover/popover when mouse leaves the editor or IDE loses focus
     if (FHoveredLine >= 0) or (FPopoverShownForLine >= 0) then
@@ -1131,23 +1224,6 @@ begin
         else
           HasActiveAnim := True; // Keep lightweight watch while hovered so mouse-out is caught
       end;
-    end;
-
-    // Enforce 30s safety timeout on pending AI requests so UI never locks on 'Asking AI...'
-    if FAIPendingLine >= 0 then
-    begin
-      if (NowTick >= FAIPendingStartTick) and ((NowTick - FAIPendingStartTick) >= AI_TIMEOUT_MS) then
-      begin
-        TimedOutLine := FAIPendingLine;
-        DetachAINotifier(True);
-        FFeedbackLine := TimedOutLine;
-        FFeedbackStartMs := CurMs;
-        FFeedbackText := 'AI Timeout';
-        HasActiveAnim := True;
-        MarkLineDirty(TimedOutLine);
-      end
-      else
-        HasActiveAnim := True;
     end;
 
     if (FFeedbackLine >= 0) then
@@ -1203,6 +1279,10 @@ begin
     if not HasActiveAnim and Assigned(FAnimTimer) then
       FAnimTimer.Enabled := False;
   except
+    FHoveredLine := -1;
+    FHoveredButton := hbNone;
+    FFeedbackLine := -1;
+    HidePopoverSafe;
     if Assigned(FAnimTimer) then
       FAnimTimer.Enabled := False;
   end;
@@ -1344,6 +1424,7 @@ begin
     end
     else
     begin
+      DisplayText := FFeedbackText;
       FeedbackBlend := EnsureRange(
         TFluentEaseEvaluator.Evaluate(TFluentEase.OutCubic,
           (ElapsedMs - (FEEDBACK_DURATION_MS - FEEDBACK_FADE_MS)) / FEEDBACK_FADE_MS),

@@ -108,9 +108,32 @@ begin
   end;
 end;
 
+function SafeReadRegInt(const AReg: TRegistry; const AName: string; const ADefault: Integer): Integer;
+begin
+  Result := ADefault;
+  try
+    if AReg.ValueExists(AName) and (AReg.GetDataType(AName) = rdInteger) then
+      Result := AReg.ReadInteger(AName);
+  except
+    Result := ADefault;
+  end;
+end;
+
+function SafeReadRegBool(const AReg: TRegistry; const AName: string; const ADefault: Boolean): Boolean;
+begin
+  Result := ADefault;
+  try
+    if AReg.ValueExists(AName) and (AReg.GetDataType(AName) = rdInteger) then
+      Result := AReg.ReadBool(AName);
+  except
+    Result := ADefault;
+  end;
+end;
+
 procedure LoadSettings;
 var
   Reg: TRegistry;
+  AlignVal, ClickVal, OutVal: Integer;
 begin
   // Safe default initialization
   ErrorInfo.Color := clRed;
@@ -139,76 +162,48 @@ begin
       Reg.RootKey := HKEY_CURRENT_USER;
       if Reg.OpenKeyReadOnly(REG_KEY) then
       begin
-        if Reg.ValueExists(FONT_COLOR_ERROR) then
-          ErrorInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_ERROR));
-        if Reg.ValueExists(ENABLED_ERROR) then
-          ErrorInfo.Enabled := Reg.ReadBool(ENABLED_ERROR);
+        try
+          ErrorInfo.Color := TColor(SafeReadRegInt(Reg, FONT_COLOR_ERROR, Integer(ErrorInfo.Color)));
+          ErrorInfo.Enabled := SafeReadRegBool(Reg, ENABLED_ERROR, ErrorInfo.Enabled);
 
-        if Reg.ValueExists(FONT_COLOR_WARNING) then
-          WarningInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_WARNING));
-        if Reg.ValueExists(ENABLED_WARNING) then
-          WarningInfo.Enabled := Reg.ReadBool(ENABLED_WARNING);
+          WarningInfo.Color := TColor(SafeReadRegInt(Reg, FONT_COLOR_WARNING, Integer(WarningInfo.Color)));
+          WarningInfo.Enabled := SafeReadRegBool(Reg, ENABLED_WARNING, WarningInfo.Enabled);
 
-        if Reg.ValueExists(FONT_COLOR_HINT) then
-          HintInfo.Color := TColor(Reg.ReadInteger(FONT_COLOR_HINT));
-        if Reg.ValueExists(ENABLED_HINT) then
-          HintInfo.Enabled := Reg.ReadBool(ENABLED_HINT);
+          HintInfo.Color := TColor(SafeReadRegInt(Reg, FONT_COLOR_HINT, Integer(HintInfo.Color)));
+          HintInfo.Enabled := SafeReadRegBool(Reg, ENABLED_HINT, HintInfo.Enabled);
 
-        if Reg.ValueExists(UPDATE_INTERVAL) then
-          UpdateInterval := EnsureRange(Reg.ReadInteger(UPDATE_INTERVAL), 100, 60000);
+          UpdateInterval := Cardinal(EnsureRange(SafeReadRegInt(Reg, UPDATE_INTERVAL, Integer(UpdateInterval)), 100, 60000));
 
-        if Reg.ValueExists(ERROR_ALIGN) then
-        begin
-          var AlignVal := Reg.ReadInteger(ERROR_ALIGN);
+          AlignVal := SafeReadRegInt(Reg, ERROR_ALIGN, Ord(ErrorAlign));
           if (AlignVal >= Ord(Low(TErrorMessageAlign))) and (AlignVal <= Ord(High(TErrorMessageAlign))) then
-            ErrorAlign := TErrorMessageAlign(AlignVal)
-          else
-            ErrorAlign := eaLeft;
-        end;
+            ErrorAlign := TErrorMessageAlign(AlignVal);
 
-        if Reg.ValueExists(ERROR_INDENT) then
-          ErrorIndent := EnsureRange(Reg.ReadInteger(ERROR_INDENT), 0, 500);
+          ErrorIndent := Cardinal(EnsureRange(SafeReadRegInt(Reg, ERROR_INDENT, Integer(ErrorIndent)), 0, 500));
 
-        if Reg.ValueExists(CLICK_ACTION) then
-        begin
-          var ClickVal := Reg.ReadInteger(CLICK_ACTION);
+          ClickVal := SafeReadRegInt(Reg, CLICK_ACTION, Ord(ErrorClickAction));
           if (ClickVal >= Ord(Low(TErrorClickAction))) and (ClickVal <= Ord(High(TErrorClickAction))) then
-            ErrorClickAction := TErrorClickAction(ClickVal)
-          else
-            ErrorClickAction := caCopy;
-        end;
+            ErrorClickAction := TErrorClickAction(ClickVal);
 
-        if Reg.ValueExists(SHOW_HOVER_BUTTONS) then
-          ShowHoverButtons := Reg.ReadBool(SHOW_HOVER_BUTTONS);
+          ShowHoverButtons := SafeReadRegBool(Reg, SHOW_HOVER_BUTTONS, ShowHoverButtons);
+          CompactMultiErrors := SafeReadRegBool(Reg, COMPACT_MULTI_ERRORS, CompactMultiErrors);
+          ShowErrorPopover := SafeReadRegBool(Reg, SHOW_ERROR_POPOVER, ShowErrorPopover);
+          ShowBorder := SafeReadRegBool(Reg, SHOW_BORDER, ShowBorder);
 
-        if Reg.ValueExists(COMPACT_MULTI_ERRORS) then
-          CompactMultiErrors := Reg.ReadBool(COMPACT_MULTI_ERRORS);
-
-        if Reg.ValueExists(SHOW_ERROR_POPOVER) then
-          ShowErrorPopover := Reg.ReadBool(SHOW_ERROR_POPOVER);
-
-        if Reg.ValueExists(SHOW_BORDER) then
-          ShowBorder := Reg.ReadBool(SHOW_BORDER);
-
-        if Reg.ValueExists(AI_OUTPUT_TARGET) then
-        begin
-          var OutVal := Reg.ReadInteger(AI_OUTPUT_TARGET);
+          OutVal := SafeReadRegInt(Reg, AI_OUTPUT_TARGET, Ord(AIOutputTarget));
           if (OutVal >= Ord(Low(TAIOutputTarget))) and (OutVal <= Ord(High(TAIOutputTarget))) then
-            AIOutputTarget := TAIOutputTarget(OutVal)
-          else
-            AIOutputTarget := aoBoth;
+            AIOutputTarget := TAIOutputTarget(OutVal);
+
+          EnableAnimations := SafeReadRegBool(Reg, ENABLE_ANIMATIONS, EnableAnimations);
+        finally
+          Reg.CloseKey;
         end;
-
-        if Reg.ValueExists(ENABLE_ANIMATIONS) then
-          EnableAnimations := Reg.ReadBool(ENABLE_ANIMATIONS);
-
-        Reg.CloseKey;
       end;
     finally
       Reg.Free;
     end;
   except
-    // Safe fallback retains defaults
+    on E: Exception do
+      OutputDebugString(PChar('TulipErrorInline.LoadSettings error: ' + E.Message));
   end;
 end;
 
