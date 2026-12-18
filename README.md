@@ -27,14 +27,22 @@ This plugin has been tested with:
 
 ## 🚀 Installation
 
-### Option 1: Install via Package (Recommended)
-1. Download the precompiled `TulipErrorInline.bpl` from **Releases** (no external dependencies required) and install it via `Component -> Install Packages -> Add...`, **OR** build from source:
-   - Clone this repository and [TulipFluentMotion-vcl](https://github.com/SAMERASSIL/TulipFluentMotion-vcl) (add its `Source` and `Source\Effects` folders to Delphi's Library Path).
-2. Open the Delphi IDE.
-3. Open the package file `TulipErrorInline.dproj` (or `.dpk`).
-4. In the Project Manager, right-click on the package and select **Build**.
-5. Right-click again and select **Install**.
-6. You should see a confirmation message that the package has been installed. Restarting the IDE is usually **not** required.
+### Option 1: Install via Precompiled Binary (Easiest — No Dependencies)
+1. Download `TulipErrorInline.bpl` from the **Releases** page.
+2. In Delphi IDE, go to `Component -> Install Packages... -> Add...` and select the downloaded `.bpl` file.
+
+### Option 2: Build from Source (Recommended for Developers)
+This repository uses `TulipFluentMotion-vcl` as a Git submodule (`libs/TulipFluentMotion-vcl`), so **no manual Library Path setup is required**.
+
+1. Clone the repository with submodules:
+   ```bash
+   git clone --recursive https://github.com/SamerAssil/Tulip_Error_Inline.git
+   ```
+   *(If you already cloned without `--recursive`, run: `git submodule update --init --recursive`)*
+2. Open the Delphi IDE and open `TulipErrorInline.dproj` (or `.dpk`).
+3. In the Project Manager, right-click on the package and select **Build**.
+4. Right-click again and select **Install**.
+5. You should see a confirmation message that the package has been installed. Restarting the IDE is usually **not** required.
 
 ### Option 2: GetIt Package Manager
 <img width="914" height="660" alt="Screenshot 2026-03-18 at 23 24 42" src="https://github.com/user-attachments/assets/8cb54f9b-a2e9-47a3-b799-c63096c9717f" />
@@ -87,14 +95,22 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 
 ## 🚀 التثبيت
 
-### الخيار الأول: التثبيت عبر الحزمة (موصى به)
-1. حمّل ملف `TulipErrorInline.bpl` الجاهز من **Releases** وثبته مباشرة عبر `Component -> Install Packages -> Add...` (لا يحتاج أي مكتبات خارجية)، **أو** للبناء من المصدر:
-   - قم باستنساخ المستودع مع مكتبة [TulipFluentMotion-vcl](https://github.com/SAMERASSIL/TulipFluentMotion-vcl) وأضف مجلدي `Source` و `Source\Effects` إلى `Library Path` في دلفي.
-2. افتح بيئة Delphi IDE.
-3. افتح ملف الحزمة `TulipErrorInline.dproj` (أو `.dpk`).
-4. في مدير المشاريع (Project Manager)، انقر بزر الماوس الأيمن على الحزمة واختر بناء (**Build**).
-5. انقر بزر الماوس الأيمن مرة أخرى واختر تثبيت (**Install**).
-6. من المفترض أن تظهر لك رسالة تأكيد بنجاح تثبيت الحزمة. عادةً **لا** يتطلب الأمر إعادة تشغيل الـ IDE.
+### الخيار الأول: التثبيت المباشر بالملف الجاهز (الأسهل — بدون أي متطلبات)
+1. حمّل ملف `TulipErrorInline.bpl` من صفحة **Releases**.
+2. من داخل دلفي افتح: `Component -> Install Packages... -> Add...` واختر ملف `.bpl`.
+
+### الخيار الثاني: البناء من الكود المصدري (للمطورين)
+يستخدم المستودع مكتبة `TulipFluentMotion-vcl` كمستودع فرعي (`Git Submodule` داخل `libs/TulipFluentMotion-vcl`)، لذلك **لن تحتاج إلى إعداد أي مسارات يدوياً في دلفي**.
+
+1. استنسخ المستودع مع المكتبة الفرعية بالأمر التالي:
+   ```bash
+   git clone --recursive https://github.com/SamerAssil/Tulip_Error_Inline.git
+   ```
+   *(إذا نسيت `--recursive` عند النسخ، نفّذ داخل المجلد: `git submodule update --init --recursive`)*
+2. افتح بيئة Delphi IDE وافتح ملف الحزمة `TulipErrorInline.dproj` (أو `.dpk`).
+3. في مدير المشاريع (Project Manager)، انقر بزر الماوس الأيمن على الحزمة واختر بناء (**Build**).
+4. انقر بزر الماوس الأيمن مرة أخرى واختر تثبيت (**Install**).
+5. من المفترض أن تظهر لك رسالة تأكيد بنجاح تثبيت الحزمة. عادةً **لا** يتطلب الأمر إعادة تشغيل الـ IDE.
 
 ### الخيار الثاني: مدير الحزم GetIt Package Manager
 <img width="914" height="660" alt="Screenshot 2026-03-18 at 23 24 42" src="https://github.com/user-attachments/assets/8cb54f9b-a2e9-47a3-b799-c63096c9717f" />
