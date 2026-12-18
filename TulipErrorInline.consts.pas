@@ -39,6 +39,7 @@ const
   ENABLE_QUICK_FIX = 'EnableQuickFix';
   QUICK_FIX_CONFIRM = 'QuickFixConfirmBeforeApply';
   QUICK_FIX_RULES = 'QuickFixRules';
+  ENABLE_TOKEN_EFFECT = 'EnableTokenEffect';
 
 implementation
 

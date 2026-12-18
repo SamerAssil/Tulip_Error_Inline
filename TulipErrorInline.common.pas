@@ -71,6 +71,7 @@ var
   EnableQuickFix: Boolean;
   QuickFixConfirmBeforeApply: Boolean;
   QuickFixRules: TQuickFixRules;
+  EnableTokenEffect: Boolean;
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
@@ -170,6 +171,7 @@ begin
   EnableQuickFix := True;
   QuickFixConfirmBeforeApply := True;
   QuickFixRules := [Low(TQuickFixRule)..High(TQuickFixRule)];
+  EnableTokenEffect := False;
 
   try
     Reg := TRegistry.Create(KEY_READ);
@@ -211,6 +213,7 @@ begin
           EnableAnimations := SafeReadRegBool(Reg, ENABLE_ANIMATIONS, EnableAnimations);
           EnableQuickFix := SafeReadRegBool(Reg, ENABLE_QUICK_FIX, EnableQuickFix);
           QuickFixConfirmBeforeApply := SafeReadRegBool(Reg, QUICK_FIX_CONFIRM, QuickFixConfirmBeforeApply);
+          EnableTokenEffect := SafeReadRegBool(Reg, ENABLE_TOKEN_EFFECT, EnableTokenEffect);
 
           var RulesMask := SafeReadRegInt(Reg, QUICK_FIX_RULES, -1);
           if RulesMask >= 0 then

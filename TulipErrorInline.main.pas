@@ -113,6 +113,7 @@ type
     FAIPendingStartTick: UInt64;
     FAIPendingRequestID: TGUID;
     FIsDestroying: Boolean;
+    FLastPulseInvalidateMs: Double;
     function GetSeverityColor(const ASeverity: Integer): TColor;
     function FindActiveAIPlugin: IOTAAIPlugin;
     procedure DetachAINotifier(const ACancelActive: Boolean = False);
@@ -188,6 +189,9 @@ const
   UNDO_FEEDBACK_MS     = 4500.0; // Extended window for Quick Fix Undo button
   FEEDBACK_FADE_MS     = 260.0; // Smooth fade back to normal color
   AI_TIMEOUT_MS        = 30000; // 30s safety timeout so 'Asking AI...' can never hang forever
+  TOKEN_PULSE_CYCLE_MS = 260.0; // Single pulse cycle duration
+  TOKEN_PULSE_CYCLES   = 4;     // Pulse four times on hover, then return to normal
+  TOKEN_PULSE_TOTAL_MS = TOKEN_PULSE_CYCLE_MS * TOKEN_PULSE_CYCLES;
   SLIDE_OFFSET_PX      = 10.0;  // Subtle horizontal slide paired with OutCubic fade-in
   FEEDBACK_GREEN_COLOR = $005B9E2E; // Soft emerald green (BGR)
 
@@ -1498,6 +1502,19 @@ begin
       end;
     end;
 
+    // Fast token pulse effect while hovering over an error message (2 cycles only, then stop)
+    if EnableTokenEffect and (FHoveredLine >= 0) and
+       (CurMs >= FHoverStartMs) and ((CurMs - FHoverStartMs) <= (TOKEN_PULSE_TOTAL_MS + 40.0)) then
+    begin
+      if (CurMs < FLastPulseInvalidateMs) or ((CurMs - FLastPulseInvalidateMs) >= 20.0) then
+      begin
+        FLastPulseInvalidateMs := CurMs;
+        MarkLineDirty(FHoveredLine);
+      end;
+      if (CurMs - FHoverStartMs) < TOKEN_PULSE_TOTAL_MS then
+        HasActiveAnim := True;
+    end;
+
     if NeedsFlush then
       Winapi.Windows.UpdateWindow(FLastEditorHandle);
 
@@ -2133,9 +2150,109 @@ end;
 procedure TTulipErrorInline.PaintText(const Rect: TRect; const ColNum: SmallInt; const Text: string;
     const SyntaxCode: TOTASyntaxCode; const Hilight, BeforeEvent: Boolean; var AllowDefaultPainting: Boolean;
     const Context: INTACodeEditorPaintContext);
+var
+  ErrorData: TErrorLineCache;
+  I, CharIdx, EndIdx, WordX, WordW, SavedDC: Integer;
+  SevColor, GlowBg, OldBrushColor, OldFontColor: TColor;
+  OldBrushStyle: TBrushStyle;
+  PulseT: Single;
+  ElapsedPulseMs: Double;
+  Canvas: TCanvas;
+  PrefixStr, ErrWord: string;
+  WordRect: TRect;
 begin
   if Rect.Right > FCodeLineWidth then
     FCodeLineWidth := Rect.Right;
+
+  if BeforeEvent or (not EnableTokenEffect) or Hilight or
+     (Context.EditorLineNum <> FHoveredLine) or
+     (not Assigned(FLineCache)) or Text.Trim.IsEmpty then
+    Exit;
+
+  ElapsedPulseMs := NowMs - FHoverStartMs;
+  if (ElapsedPulseMs < 0) or (ElapsedPulseMs >= TOKEN_PULSE_TOTAL_MS) then
+    Exit;
+
+  if not FLineCache.TryGetValue(Context.EditorLineNum, ErrorData) then
+    Exit;
+
+  Canvas := Context.Canvas;
+  if (Canvas = nil) or (Canvas.Handle = 0) then
+    Exit;
+
+  for I := Low(ErrorData.Items) to High(ErrorData.Items) do
+  begin
+    if (ErrorData.Items[I].StartCol >= ColNum) and
+       (ErrorData.Items[I].StartCol < ColNum + Length(Text)) then
+    begin
+      case ErrorData.Items[I].Severity of
+        1: if not ErrorInfo.Enabled then Continue;
+        2: if not WarningInfo.Enabled then Continue;
+        3, 4: if not HintInfo.Enabled then Continue;
+      else
+        Continue;
+      end;
+
+      CharIdx := ErrorData.Items[I].StartCol - ColNum + 1;
+      if (CharIdx < 1) or (CharIdx > Length(Text)) then
+        Continue;
+
+      EndIdx := CharIdx;
+      if CharInSet(Text[CharIdx], ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+      begin
+        while (EndIdx < Length(Text)) and CharInSet(Text[EndIdx + 1], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+          Inc(EndIdx);
+      end;
+
+      ErrWord := Copy(Text, CharIdx, EndIdx - CharIdx + 1);
+      if ErrWord.Trim.IsEmpty then
+        Continue;
+
+      PrefixStr := Copy(Text, 1, CharIdx - 1);
+      WordX := Rect.Left + Canvas.TextWidth(PrefixStr);
+      WordW := Canvas.TextWidth(ErrWord);
+      if WordW <= 0 then
+        Continue;
+
+      WordRect := TRect.Create(WordX, Rect.Top, Min(Rect.Right, WordX + WordW), Rect.Bottom);
+
+      SavedDC := SaveDC(Canvas.Handle);
+      if SavedDC = 0 then
+        Continue;
+
+      OldBrushColor := Canvas.Brush.Color;
+      OldBrushStyle := Canvas.Brush.Style;
+      OldFontColor := Canvas.Font.Color;
+      try
+        SevColor := GetSeverityColor(ErrorData.Items[I].Severity);
+        var CycleFrac: Single := Frac(ElapsedPulseMs / TOKEN_PULSE_CYCLE_MS);
+        if CycleFrac <= 0.5 then
+          PulseT := TFluentEaseEvaluator.Evaluate(TFluentEase.InOutSine, CycleFrac * 2.0)
+        else
+          PulseT := TFluentEaseEvaluator.Evaluate(TFluentEase.InOutSine, (1.0 - CycleFrac) * 2.0);
+        GlowBg := TFluentColorHelper.Lerp(FEditorBgColor, SevColor, 0.10 + 0.28 * PulseT);
+
+        Canvas.Brush.Color := GlowBg;
+        Canvas.Brush.Style := bsSolid;
+        Canvas.FillRect(WordRect);
+
+        Canvas.Font.Color := TFluentColorHelper.Lerp(
+          OldFontColor,
+          EnsureReadableContrast(SevColor, GlowBg, 4.5),
+          0.35 + 0.65 * PulseT
+        );
+        Canvas.Brush.Style := bsClear;
+        Winapi.Windows.DrawText(Canvas.Handle, PChar(ErrWord), Length(ErrWord), WordRect,
+          DT_NOPREFIX or DT_SINGLELINE or DT_LEFT or DT_TOP);
+      finally
+        Canvas.Brush.Color := OldBrushColor;
+        Canvas.Brush.Style := OldBrushStyle;
+        Canvas.Font.Color := OldFontColor;
+        RestoreDC(Canvas.Handle, SavedDC);
+      end;
+      EnsureAnimTimerRunning;
+    end;
+  end;
 end;
 
 function TTulipErrorInline.UIOptions: TCodeEditorUIOptions;
