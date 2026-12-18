@@ -7,11 +7,6 @@
 <a href="https://www.buymeacoffee.com/samerassil" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 
-
-https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
-
-
-
 <img alt="Inline Error & Popover" src="assets/inline-popover.png" />
 
 <img alt="Quick Fix Diff Preview" src="assets/quickfix-preview.png" />
@@ -78,8 +73,6 @@ Special thanks to **Ian Branch** ([@ijbranch](https://github.com/ijbranch)) for 
 
 **Tulip Error Inline** هي إضافة (Plugin) خفيفة لبيئة تطوير دلفي (Delphi IDE)، تجلب لك تجربة عرض الأخطاء والتحذيرات الحديثة مباشرةً داخل محرر الأكواد (Inline). توقف عن النظر باستمرار إلى نافذة الرسائل (Messages view) في الأسفل — شاهد أخطاء الترجمة (Compilation errors) بالضبط في المكان الذي تحدث فيه!
 
-
-https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 
 
 
