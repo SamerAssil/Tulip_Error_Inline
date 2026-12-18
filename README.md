@@ -17,7 +17,9 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 ## ✨ Features
 * **Inline Display:** Shows compiler errors, warnings, and hints directly at the end of the line in the active code editor.
 * **Modern Experience:** Provides a coding experience similar to modern editors like VS Code or Visual Studio.
-* **Customizable:** Configure colors and display settings directly from the Delphi `Tools -> Options -> Third Party -> Tulip Error Inline` menu.
+* **Quick Actions & AI:** Hover action buttons (`Fix`, `Copy`, `AI`, `Web`) and full-message floating popover for long/multi-error lines.
+* **Quick Fix (Experimental):** One-click fixes with Diff preview & Undo (`Ctrl+Z` + `Undo` button) for common diagnostics (`E2003` missing `uses`, `W1036` uninitialized variables, `H2164` unused variables, `E2029` missing `;`, and local `{$WARN}` suppression), with master and per-rule toggles.
+* **Customizable:** Configure colors, behavior, and Quick Fix rules directly from `Tools -> Options -> Third Party -> Tulip Error Inline`.
 
 ## ⚙️ Compatibility
 This plugin has been tested with:
@@ -26,7 +28,8 @@ This plugin has been tested with:
 ## 🚀 Installation
 
 ### Option 1: Install via Package (Recommended)
-1. Clone or download this repository to your machine.
+1. Download the precompiled `TulipErrorInline.bpl` from **Releases** (no external dependencies required) and install it via `Component -> Install Packages -> Add...`, **OR** build from source:
+   - Clone this repository and [TulipFluentMotion-vcl](https://github.com/SAMERASSIL/TulipFluentMotion-vcl) (add its `Source` and `Source\Effects` folders to Delphi's Library Path).
 2. Open the Delphi IDE.
 3. Open the package file `TulipErrorInline.dproj` (or `.dpk`).
 4. In the Project Manager, right-click on the package and select **Build**.
@@ -72,7 +75,9 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 ## ✨ الميزات
 * **عرض مدمج (Inline Display):** يعرض أخطاء المترجم (Compiler errors)، والتحذيرات، والتلميحات مباشرة في نهاية السطر البرمجي داخل محرر الأكواد النشط.
 * **تجربة حديثة:** يوفر تجربة كتابة أكواد مشابهة للمحررات الحديثة مثل VS Code أو Visual Studio.
-* **قابلة للتخصيص:** يمكنك تكوين الألوان وإعدادات العرض مباشرة من قائمة دلفي عبر المسار: `Tools -> Options -> Third Party -> Tulip Error Inline`.
+* **أزرار تفاعل سريعة وذكاء اصطناعي:** أزرار تظهر عند التحويم (`Fix`, `Copy`, `AI`, `Web`) مع بطاقة منبثقة لعرض الرسائل الطويلة أو المتعددة.
+* **الإصلاح السريع (Quick Fix — تجريبي):** إصلاحات سريعة مع معاينة التغيير (Diff) ودعم التراجع (`Ctrl+Z` + زر `Undo`) لأشهر الأخطاء (`E2003` إضافة `uses`، `W1036` تهيئة المتغيرات، `H2164` حذف المتغيرات غير المستخدمة، `E2029` إضافة `;`، وكتم التحذيرات `{$WARN}`) مع أقفال تحكم عامة وفردية.
+* **قابلة للتخصيص:** يمكنك تكوين الألوان وإعدادات العرض وقواعد الإصلاح السريع من المسار: `Tools -> Options -> Third Party -> Tulip Error Inline`.
 
 ## ⚙️ التوافق
 تم اختبار هذه الإضافة مع:
@@ -83,7 +88,8 @@ https://github.com/user-attachments/assets/761ad6a3-c7a3-450f-af33-db22a8fad68d
 ## 🚀 التثبيت
 
 ### الخيار الأول: التثبيت عبر الحزمة (موصى به)
-1. قم باستنساخ (Clone) أو تنزيل هذا المستودع إلى جهازك.
+1. حمّل ملف `TulipErrorInline.bpl` الجاهز من **Releases** وثبته مباشرة عبر `Component -> Install Packages -> Add...` (لا يحتاج أي مكتبات خارجية)، **أو** للبناء من المصدر:
+   - قم باستنساخ المستودع مع مكتبة [TulipFluentMotion-vcl](https://github.com/SAMERASSIL/TulipFluentMotion-vcl) وأضف مجلدي `Source` و `Source\Effects` إلى `Library Path` في دلفي.
 2. افتح بيئة Delphi IDE.
 3. افتح ملف الحزمة `TulipErrorInline.dproj` (أو `.dpk`).
 4. في مدير المشاريع (Project Manager)، انقر بزر الماوس الأيمن على الحزمة واختر بناء (**Build**).

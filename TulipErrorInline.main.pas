@@ -15,14 +15,15 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Types, System.SyncObjs, System.Diagnostics, System.Win.Registry, Vcl.Graphics, Winapi.Windows,
-  Winapi.Messages, Vcl.Controls, System.StrUtils, Vcl.Forms, Vcl.Dialogs, Vcl.ExtCtrls, System.Math,
+  Winapi.Messages, Vcl.Controls, System.StrUtils, Vcl.Forms, Vcl.Dialogs, Vcl.ExtCtrls, Vcl.StdCtrls, System.Math,
   System.Generics.Collections, Vcl.GraphUtil,
   ToolsAPI, ToolsAPI.Editor, ToolsAPI.AI,
   Tulip.FluentMotion.VCL.Types,
-  TulipErrorInline.common;
+  TulipErrorInline.common,
+  TulipErrorInline.QuickFix;
 
 type
-  TInlineHoverButton = (hbNone, hbBody, hbCopy, hbAI, hbSearch);
+  TInlineHoverButton = (hbNone, hbBody, hbCopy, hbAI, hbSearch, hbFix, hbUndo);
 
   TPaintedErrorHit = record
     LineRect: TRect;
@@ -30,6 +31,8 @@ type
     CopyRect: TRect;
     AIRect: TRect;
     SearchRect: TRect;
+    FixRect: TRect;
+    UndoRect: TRect;
     IsTruncated: Boolean;
   end;
 
@@ -96,7 +99,9 @@ type
     FHoverStartMs: Double;
     FFeedbackLine: Integer;
     FFeedbackStartMs: Double;
+    FFeedbackDurationMs: Double;
     FFeedbackText: string;
+    FFeedbackCanUndo: Boolean;
     FPopover: TTulipErrorPopover;
     FPopoverShownForLine: Integer;
     FHasActiveAI: Boolean;
@@ -119,6 +124,9 @@ type
     procedure FindHit(const X, Y: Integer; out ALineNum: Integer; out AButton: TInlineHoverButton);
     procedure ExecuteClickAction(const AAction: TErrorClickAction; const ALineNum: Integer;
         const AErrorData: TErrorLineCache);
+    procedure ExecuteQuickFix(const ALineNum: Integer; const AErrorData: TErrorLineCache);
+    procedure ExecuteQuickFixUndo(const ALineNum: Integer);
+    function ConfirmQuickFixWithDialog(const ALineNum: Integer; const APlan: TQuickFixPlan): Boolean;
     function NowMs: Double; inline;
     procedure InvalidateLine(const ALineNum: Integer; const AUpdateNow: Boolean = False);
     procedure InvalidateEditor;
@@ -177,11 +185,14 @@ const
   HOVER_FADE_MS        = 130.0; // Crisp fade-in for hover quick action buttons
   POPOVER_DELAY_MS     = 320.0; // Gentle hover delay before showing full-message popover
   FEEDBACK_DURATION_MS = 900.0; // Brief confirmation pulse (Copied / AI Ready)
+  UNDO_FEEDBACK_MS     = 4500.0; // Extended window for Quick Fix Undo button
   FEEDBACK_FADE_MS     = 260.0; // Smooth fade back to normal color
   AI_TIMEOUT_MS        = 30000; // 30s safety timeout so 'Asking AI...' can never hang forever
   SLIDE_OFFSET_PX      = 10.0;  // Subtle horizontal slide paired with OutCubic fade-in
   FEEDBACK_GREEN_COLOR = $005B9E2E; // Soft emerald green (BGR)
 
+  BTN_FIX_W         = 28;
+  BTN_UNDO_W        = 38;
   BTN_COPY_W        = 34;
   BTN_AI_W          = 24;
   BTN_SEARCH_W      = 32;
@@ -541,7 +552,9 @@ begin
   FHoverStartMs := 0;
   FFeedbackLine := -1;
   FFeedbackStartMs := 0;
+  FFeedbackDurationMs := FEEDBACK_DURATION_MS;
   FFeedbackText := '';
+  FFeedbackCanUndo := False;
   FPopover := nil;
   FPopoverShownForLine := -1;
   FHasActiveAI := False;
@@ -736,6 +749,8 @@ begin
   begin
     FFeedbackLine := LineForFeedback;
     FFeedbackStartMs := NowMs;
+    FFeedbackDurationMs := FEEDBACK_DURATION_MS;
+    FFeedbackCanUndo := False;
     if AIsError then
       FFeedbackText := 'AI Error'
     else
@@ -898,9 +913,20 @@ begin
     if Pair.Value.PillRect.Contains(Pt) then
     begin
       ALineNum := Pair.Key;
+      if (Pair.Key = FFeedbackLine) and FFeedbackCanUndo and
+         (not Pair.Value.UndoRect.IsEmpty) and Pair.Value.UndoRect.Contains(Pt) then
+      begin
+        AButton := hbUndo;
+        Exit;
+      end;
       if ShowHoverButtons then
       begin
-        if (not Pair.Value.CopyRect.IsEmpty) and Pair.Value.CopyRect.Contains(Pt) then
+        if (not Pair.Value.FixRect.IsEmpty) and Pair.Value.FixRect.Contains(Pt) then
+        begin
+          AButton := hbFix;
+          Exit;
+        end
+        else if (not Pair.Value.CopyRect.IsEmpty) and Pair.Value.CopyRect.Contains(Pt) then
         begin
           AButton := hbCopy;
           Exit;
@@ -976,6 +1002,38 @@ begin
   if not Assigned(FVisibleHits) or not FVisibleHits.TryGetValue(FHoveredLine, HitInfo) then
     Exit;
 
+  // If hovering specifically over the Fix button, show Quick Fix Diff preview
+  if (FHoveredButton = hbFix) and EnableQuickFix then
+  begin
+    var Plan := BuildQuickFixPlan(FLastFile, FHoveredLine, ErrorData.Items);
+    if Plan.Valid then
+    begin
+      var FixItems: TArray<TErrorItem>;
+      SetLength(FixItems, 3);
+      FixItems[0].Text := 'Quick Fix: ' + Plan.Title + ' (' + Plan.Reason + ')';
+      FixItems[0].Severity := 3;
+      FixItems[0].StartCol := 1;
+      FixItems[1].Text := Format('Line %d  -  %s', [Plan.TargetLine, Plan.BeforeText.Trim]);
+      FixItems[1].Severity := 1;
+      FixItems[1].StartCol := 1;
+      FixItems[2].Text := Format('Line %d  +  %s', [Plan.TargetLine, Plan.AfterText.Trim]);
+      FixItems[2].Severity := 4;
+      FixItems[2].StartCol := 1;
+
+      TopLeftPt := HitInfo.PillRect.TopLeft;
+      BotRightPt := HitInfo.PillRect.BottomRight;
+      Winapi.Windows.ClientToScreen(FLastEditorHandle, TopLeftPt);
+      Winapi.Windows.ClientToScreen(FLastEditorHandle, BotRightPt);
+      ScreenRect := TRect.Create(TopLeftPt, BotRightPt);
+
+      if not Assigned(FPopover) then
+        FPopover := TTulipErrorPopover.CreateNew(nil);
+      FPopover.ShowForLine(FHoveredLine, ScreenRect, FixItems, FEditorBgColor);
+      FPopoverShownForLine := FHoveredLine;
+      Exit;
+    end;
+  end;
+
   // Show popover only when text is truncated OR there are multiple errors on this line
   if (not HitInfo.IsTruncated) and (Length(ErrorData.Items) <= 1) then
     Exit;
@@ -1004,10 +1062,13 @@ var
   ReqID: TGUID;
   ShellRes: HINST;
 
-  procedure ShowFeedback(const AText: string);
+  procedure ShowFeedback(const AText: string; const ACanUndo: Boolean = False;
+    const ADurationMs: Double = FEEDBACK_DURATION_MS);
   begin
     FFeedbackLine := ALineNum;
     FFeedbackStartMs := NowMs;
+    FFeedbackDurationMs := ADurationMs;
+    FFeedbackCanUndo := ACanUndo;
     FFeedbackText := AText;
     EnsureAnimTimerRunning;
     InvalidateLine(ALineNum, True);
@@ -1138,6 +1199,168 @@ begin
   end;
 end;
 
+function TTulipErrorInline.ConfirmQuickFixWithDialog(const ALineNum: Integer; const APlan: TQuickFixPlan): Boolean;
+var
+  Dlg: TForm;
+  LblTitle, LblReason, LblLine: TLabel;
+  MemoDiff: TMemo;
+  BtnApply, BtnCancel: TButton;
+  HitInfo: TPaintedErrorHit;
+  Pt: TPoint;
+begin
+  Dlg := TForm.CreateNew(nil);
+  try
+    Dlg.Caption := 'Tulip Quick Fix Preview';
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Width := 520;
+    Dlg.Height := 270;
+    Dlg.Font.Name := 'Segoe UI';
+    Dlg.Font.Size := 9;
+
+    if (FLastEditorHandle <> 0) and Winapi.Windows.IsWindow(FLastEditorHandle) and
+       Assigned(FVisibleHits) and FVisibleHits.TryGetValue(ALineNum, HitInfo) then
+    begin
+      Pt := Point(HitInfo.PillRect.Left, HitInfo.PillRect.Bottom + 6);
+      Winapi.Windows.ClientToScreen(FLastEditorHandle, Pt);
+      Dlg.Position := poDesigned;
+      Dlg.Left := EnsureRange(Pt.X, Screen.WorkAreaRect.Left + 12, Screen.WorkAreaRect.Right - Dlg.Width - 12);
+      Dlg.Top := EnsureRange(Pt.Y, Screen.WorkAreaRect.Top + 12, Screen.WorkAreaRect.Bottom - Dlg.Height - 12);
+    end
+    else
+      Dlg.Position := poScreenCenter;
+
+    LblTitle := TLabel.Create(Dlg);
+    LblTitle.Parent := Dlg;
+    LblTitle.Left := 14;
+    LblTitle.Top := 12;
+    LblTitle.Font.Style := [fsBold];
+    LblTitle.Font.Size := 10;
+    LblTitle.Caption := APlan.Title;
+
+    LblReason := TLabel.Create(Dlg);
+    LblReason.Parent := Dlg;
+    LblReason.Left := 14;
+    LblReason.Top := 34;
+    LblReason.Caption := APlan.Reason;
+
+    LblLine := TLabel.Create(Dlg);
+    LblLine.Parent := Dlg;
+    LblLine.Left := 14;
+    LblLine.Top := 54;
+    LblLine.Font.Color := clGrayText;
+    LblLine.Caption := Format('Target: %s (Line %d)', [ExtractFileName(APlan.FileName), APlan.TargetLine]);
+
+    MemoDiff := TMemo.Create(Dlg);
+    MemoDiff.Parent := Dlg;
+    MemoDiff.Left := 14;
+    MemoDiff.Top := 76;
+    MemoDiff.Width := Dlg.ClientWidth - 28;
+    MemoDiff.Height := 112;
+    MemoDiff.ReadOnly := True;
+    MemoDiff.ScrollBars := ssBoth;
+    MemoDiff.WordWrap := False;
+    MemoDiff.Font.Name := 'Consolas';
+    MemoDiff.Font.Size := 9;
+    MemoDiff.Lines.Add('--- BEFORE ---');
+    MemoDiff.Lines.Add(APlan.BeforeText);
+    MemoDiff.Lines.Add('+++ AFTER +++');
+    MemoDiff.Lines.Add(APlan.AfterText);
+
+    BtnApply := TButton.Create(Dlg);
+    BtnApply.Parent := Dlg;
+    BtnApply.Caption := 'Apply Fix';
+    BtnApply.ModalResult := mrOk;
+    BtnApply.Default := True;
+    BtnApply.Width := 96;
+    BtnApply.Height := 28;
+    BtnApply.Left := Dlg.ClientWidth - 208;
+    BtnApply.Top := Dlg.ClientHeight - 40;
+
+    BtnCancel := TButton.Create(Dlg);
+    BtnCancel.Parent := Dlg;
+    BtnCancel.Caption := 'Cancel';
+    BtnCancel.ModalResult := mrCancel;
+    BtnCancel.Cancel := True;
+    BtnCancel.Width := 90;
+    BtnCancel.Height := 28;
+    BtnCancel.Left := Dlg.ClientWidth - 104;
+    BtnCancel.Top := Dlg.ClientHeight - 40;
+
+    Result := Dlg.ShowModal = mrOk;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TTulipErrorInline.ExecuteQuickFix(const ALineNum: Integer; const AErrorData: TErrorLineCache);
+var
+  Plan: TQuickFixPlan;
+  ErrMsg: string;
+
+  procedure SetFixFeedback(const AText: string; const ACanUndo: Boolean; const ADurationMs: Double);
+  begin
+    FFeedbackLine := ALineNum;
+    FFeedbackStartMs := NowMs;
+    FFeedbackDurationMs := ADurationMs;
+    FFeedbackCanUndo := ACanUndo;
+    FFeedbackText := AText;
+    EnsureAnimTimerRunning;
+    InvalidateLine(ALineNum, True);
+  end;
+
+begin
+  HidePopoverSafe;
+  if not EnableQuickFix then
+    Exit;
+
+  Plan := BuildQuickFixPlan(FLastFile, ALineNum, AErrorData.Items);
+  if not Plan.Valid then
+  begin
+    SetFixFeedback('No Quick Fix', False, FEEDBACK_DURATION_MS);
+    Exit;
+  end;
+
+  if QuickFixConfirmBeforeApply and (not ConfirmQuickFixWithDialog(ALineNum, Plan)) then
+    Exit;
+
+  if ApplyQuickFixPlan(Plan, ErrMsg) then
+  begin
+    FLastUpdate := 0;
+    SetFixFeedback(#$2713' Fixed', True, UNDO_FEEDBACK_MS);
+    InvalidateEditor;
+  end
+  else
+    SetFixFeedback('Fix Failed', False, FEEDBACK_DURATION_MS);
+end;
+
+procedure TTulipErrorInline.ExecuteQuickFixUndo(const ALineNum: Integer);
+var
+  ErrMsg: string;
+begin
+  HidePopoverSafe;
+  if UndoLastQuickFix(FLastFile, ErrMsg) then
+  begin
+    FLastUpdate := 0;
+    FFeedbackLine := ALineNum;
+    FFeedbackStartMs := NowMs;
+    FFeedbackDurationMs := FEEDBACK_DURATION_MS;
+    FFeedbackCanUndo := False;
+    FFeedbackText := #$21B6' Undone';
+    EnsureAnimTimerRunning;
+    InvalidateEditor;
+  end
+  else
+  begin
+    FFeedbackLine := ALineNum;
+    FFeedbackStartMs := NowMs;
+    FFeedbackDurationMs := FEEDBACK_DURATION_MS;
+    FFeedbackCanUndo := False;
+    FFeedbackText := 'Use Ctrl+Z';
+    EnsureAnimTimerRunning;
+    InvalidateLine(ALineNum, True);
+  end;
+end;
+
 procedure TTulipErrorInline.EnsureAnimTimerRunning;
 begin
   if Assigned(FAnimTimer) and not FAnimTimer.Enabled then
@@ -1229,12 +1452,14 @@ begin
     if (FFeedbackLine >= 0) then
     begin
       MarkLineDirty(FFeedbackLine);
-      if (CurMs >= FFeedbackStartMs) and ((CurMs - FFeedbackStartMs) < FEEDBACK_DURATION_MS) then
+      if (CurMs >= FFeedbackStartMs) and ((CurMs - FFeedbackStartMs) < FFeedbackDurationMs) then
         HasActiveAnim := True
       else
       begin
         FFeedbackLine := -1;
         FFeedbackText := '';
+        FFeedbackCanUndo := False;
+        FFeedbackDurationMs := FEEDBACK_DURATION_MS;
       end;
     end;
 
@@ -1318,9 +1543,9 @@ var
   CurMs, ElapsedMs: Double;
   FadeT, MorphT, FeedbackBlend, HoverT: Single;
   SlideOffset: Integer;
-  IsHovered, IsFeedback, DrawButtons, ShowCountBadge: Boolean;
+  IsHovered, IsFeedback, DrawButtons, ShowCountBadge, HasFixBtn, DrawUndoBtn: Boolean;
   BgFactor, BorderFactor: Single;
-  SepX, BtnY, BtnH, ActiveStripW: Integer;
+  SepX, BtnY, BtnH, ActiveStripW, NextBtnX: Integer;
 
   procedure DrawMiniButton(const ABtnRect: TRect; const ACaption: string; const AIsBtnHover: Boolean);
   var
@@ -1407,7 +1632,8 @@ begin
 
   // Feedback confirmation pulse or pending AI request
   IsFeedback := (Context.EditorLineNum = FFeedbackLine) and (CurMs >= FFeedbackStartMs) and
-                ((CurMs - FFeedbackStartMs) < FEEDBACK_DURATION_MS);
+                ((CurMs - FFeedbackStartMs) < FFeedbackDurationMs);
+  DrawUndoBtn := IsFeedback and FFeedbackCanUndo and CanUndoLastQuickFix(FLastFile);
   if (not IsFeedback) and (Context.EditorLineNum = FAIPendingLine) then
   begin
     ShowCountBadge := False;
@@ -1417,7 +1643,7 @@ begin
   begin
     ShowCountBadge := False;
     ElapsedMs := CurMs - FFeedbackStartMs;
-    if (not EnableAnimations) or (ElapsedMs < (FEEDBACK_DURATION_MS - FEEDBACK_FADE_MS)) then
+    if (not EnableAnimations) or (ElapsedMs < (FFeedbackDurationMs - FEEDBACK_FADE_MS)) then
     begin
       msgtextColor := FEEDBACK_GREEN_COLOR;
       DisplayText := FFeedbackText;
@@ -1427,7 +1653,7 @@ begin
       DisplayText := FFeedbackText;
       FeedbackBlend := EnsureRange(
         TFluentEaseEvaluator.Evaluate(TFluentEase.OutCubic,
-          (ElapsedMs - (FEEDBACK_DURATION_MS - FEEDBACK_FADE_MS)) / FEEDBACK_FADE_MS),
+          (ElapsedMs - (FFeedbackDurationMs - FEEDBACK_FADE_MS)) / FEEDBACK_FADE_MS),
         0.0, 1.0);
       msgtextColor := TFluentColorHelper.Lerp(FEEDBACK_GREEN_COLOR, msgtextColor, FeedbackBlend);
     end;
@@ -1437,11 +1663,14 @@ begin
   IsHovered := (Context.EditorLineNum = FHoveredLine) and
                (ShowHoverButtons or ShowErrorPopover or (ErrorClickAction <> caNone));
   DrawButtons := ShowHoverButtons and IsHovered and (not IsFeedback) and (Context.EditorLineNum <> FAIPendingLine);
+  HasFixBtn := DrawButtons and EnableQuickFix and HasQuickFixForItems(ErrorData.Items);
 
   if FHasActiveAI then
     ActiveStripW := BTN_STRIP_AI_W
   else
     ActiveStripW := BTN_STRIP_NO_AI_W;
+  if HasFixBtn then
+    Inc(ActiveStripW, BTN_FIX_W + BTN_GAP);
 
   HoverT := 1.0;
   if EnableAnimations and DrawButtons then
@@ -1516,7 +1745,9 @@ begin
     // Left padding (8) + CountBadge + Text + Right padding (10)
     TextW := Canvas.TextWidth(DisplayText) + 18 + CountBadgeW;
     if DrawButtons then
-      Inc(TextW, ActiveStripW);
+      Inc(TextW, ActiveStripW)
+    else if DrawUndoBtn then
+      Inc(TextW, BTN_UNDO_W + 10);
 
     TextH := Canvas.TextHeight(DisplayText) + 2;
 
@@ -1614,6 +1845,8 @@ begin
 
     if DrawButtons then
       TextRect.Right := TargetRect.Right - ActiveStripW
+    else if DrawUndoBtn then
+      TextRect.Right := TargetRect.Right - (BTN_UNDO_W + 10)
     else
       TextRect.Right := TargetRect.Right - 8;
 
@@ -1628,7 +1861,22 @@ begin
     if TextRect.Width > 6 then
       Winapi.Windows.DrawText(Canvas.Handle, PChar(DisplayText), -1, TextRect, DrawFlags);
 
-    // Draw hover quick action buttons (Copy | [AI] | Web), AI shown only when an AI engine is active
+    // Draw Quick Fix Undo button inside feedback pill
+    if DrawUndoBtn and (TargetRect.Width >= BTN_UNDO_W + 30) then
+    begin
+      BtnH := Max(12, TargetRect.Height - 4);
+      BtnY := TargetRect.Top + (TargetRect.Height - BtnH) div 2;
+      HitInfo.UndoRect := TRect.Create(TargetRect.Right - BTN_UNDO_W - 5, BtnY,
+        TargetRect.Right - 5, BtnY + BtnH);
+
+      Canvas.Font.Name := 'Segoe UI';
+      Canvas.Font.Size := 8;
+      Canvas.Font.Style := [fsBold];
+      HoverT := 1.0;
+      DrawMiniButton(HitInfo.UndoRect, 'Undo', FHoveredButton = hbUndo);
+    end;
+
+    // Draw hover quick action buttons ([Fix] | Copy | [AI] | Web)
     if DrawButtons and (TargetRect.Width >= ActiveStripW + 12) then
     begin
       SepX := TargetRect.Right - ActiveStripW + 2;
@@ -1639,26 +1887,39 @@ begin
 
       BtnH := Max(12, TargetRect.Height - 4);
       BtnY := TargetRect.Top + (TargetRect.Height - BtnH) div 2;
+      NextBtnX := SepX + 5;
 
-      HitInfo.CopyRect := TRect.Create(SepX + 5, BtnY, SepX + 5 + BTN_COPY_W, BtnY + BtnH);
-      if FHasActiveAI then
+      if HasFixBtn then
       begin
-        HitInfo.AIRect := TRect.Create(HitInfo.CopyRect.Right + BTN_GAP, BtnY,
-          HitInfo.CopyRect.Right + BTN_GAP + BTN_AI_W, BtnY + BtnH);
-        HitInfo.SearchRect := TRect.Create(HitInfo.AIRect.Right + BTN_GAP, BtnY,
-          HitInfo.AIRect.Right + BTN_GAP + BTN_SEARCH_W, BtnY + BtnH);
+        HitInfo.FixRect := TRect.Create(NextBtnX, BtnY, NextBtnX + BTN_FIX_W, BtnY + BtnH);
+        NextBtnX := HitInfo.FixRect.Right + BTN_GAP;
       end
       else
+        HitInfo.FixRect := TRect.Empty;
+
+      HitInfo.CopyRect := TRect.Create(NextBtnX, BtnY, NextBtnX + BTN_COPY_W, BtnY + BtnH);
+      NextBtnX := HitInfo.CopyRect.Right + BTN_GAP;
+
+      if FHasActiveAI then
       begin
+        HitInfo.AIRect := TRect.Create(NextBtnX, BtnY, NextBtnX + BTN_AI_W, BtnY + BtnH);
+        NextBtnX := HitInfo.AIRect.Right + BTN_GAP;
+      end
+      else
         HitInfo.AIRect := TRect.Empty;
-        HitInfo.SearchRect := TRect.Create(HitInfo.CopyRect.Right + BTN_GAP, BtnY,
-          HitInfo.CopyRect.Right + BTN_GAP + BTN_SEARCH_W, BtnY + BtnH);
-      end;
+
+      HitInfo.SearchRect := TRect.Create(NextBtnX, BtnY, NextBtnX + BTN_SEARCH_W, BtnY + BtnH);
 
       Canvas.Font.Name := 'Segoe UI';
       Canvas.Font.Size := 8;
       Canvas.Font.Style := [];
 
+      if HasFixBtn then
+      begin
+        Canvas.Font.Style := [fsBold];
+        DrawMiniButton(HitInfo.FixRect, 'Fix', FHoveredButton = hbFix);
+        Canvas.Font.Style := [];
+      end;
       DrawMiniButton(HitInfo.CopyRect, 'Copy', FHoveredButton = hbCopy);
       if FHasActiveAI then
         DrawMiniButton(HitInfo.AIRect, 'AI', FHoveredButton = hbAI);
@@ -1708,6 +1969,16 @@ begin
     if (HitLine >= 0) and Assigned(FLineCache) and FLineCache.TryGetValue(HitLine, ErrorData) then
     begin
       case HitBtn of
+        hbUndo:
+          begin
+            ExecuteQuickFixUndo(HitLine);
+            Exit;
+          end;
+        hbFix:
+          begin
+            ExecuteQuickFix(HitLine, ErrorData);
+            Exit;
+          end;
         hbCopy:   ActionToRun := caCopy;
         hbAI:     ActionToRun := caAskIDEAI;
         hbSearch: ActionToRun := caSearchOnline;
@@ -1773,6 +2044,12 @@ begin
     else if NewHoveredBtn <> FHoveredButton then
     begin
       FHoveredButton := NewHoveredBtn;
+      HidePopoverSafe;
+      if FHoveredButton = hbFix then
+      begin
+        FHoverStartMs := NowMs;
+        EnsureAnimTimerRunning;
+      end;
       InvalidateLine(FHoveredLine, True);
     end;
   except

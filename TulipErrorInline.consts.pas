@@ -36,6 +36,9 @@ const
   SHOW_BORDER = 'ShowBorder';
   AI_OUTPUT_TARGET = 'AIOutputTarget';
   ENABLE_ANIMATIONS = 'EnableAnimations';
+  ENABLE_QUICK_FIX = 'EnableQuickFix';
+  QUICK_FIX_CONFIRM = 'QuickFixConfirmBeforeApply';
+  QUICK_FIX_RULES = 'QuickFixRules';
 
 implementation
 

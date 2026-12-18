@@ -23,6 +23,15 @@ type
     aoMessagesOnly = 2
   );
 
+  TQuickFixRule = (
+    qfrAddMissingUnit = 0,
+    qfrInitVariable = 1,
+    qfrRemoveUnusedVar = 2,
+    qfrInsertSemicolon = 3,
+    qfrSuppressWarning = 4
+  );
+  TQuickFixRules = set of TQuickFixRule;
+
   TErrorItem = record
     Text: string;
     Severity: Integer;
@@ -59,6 +68,9 @@ var
   ShowBorder: Boolean;
   AIOutputTarget: TAIOutputTarget;
   EnableAnimations: Boolean;
+  EnableQuickFix: Boolean;
+  QuickFixConfirmBeforeApply: Boolean;
+  QuickFixRules: TQuickFixRules;
 
 procedure LoadSettings;
 function Brighten(AColor: TColor; aBackColor: TColor): TColor;
@@ -155,6 +167,9 @@ begin
   ShowBorder := False;
   AIOutputTarget := aoBoth;
   EnableAnimations := True;
+  EnableQuickFix := True;
+  QuickFixConfirmBeforeApply := True;
+  QuickFixRules := [Low(TQuickFixRule)..High(TQuickFixRule)];
 
   try
     Reg := TRegistry.Create(KEY_READ);
@@ -194,6 +209,17 @@ begin
             AIOutputTarget := TAIOutputTarget(OutVal);
 
           EnableAnimations := SafeReadRegBool(Reg, ENABLE_ANIMATIONS, EnableAnimations);
+          EnableQuickFix := SafeReadRegBool(Reg, ENABLE_QUICK_FIX, EnableQuickFix);
+          QuickFixConfirmBeforeApply := SafeReadRegBool(Reg, QUICK_FIX_CONFIRM, QuickFixConfirmBeforeApply);
+
+          var RulesMask := SafeReadRegInt(Reg, QUICK_FIX_RULES, -1);
+          if RulesMask >= 0 then
+          begin
+            QuickFixRules := [];
+            for var R := Low(TQuickFixRule) to High(TQuickFixRule) do
+              if (RulesMask and (1 shl Ord(R))) <> 0 then
+                Include(QuickFixRules, R);
+          end;
         finally
           Reg.CloseKey;
         end;

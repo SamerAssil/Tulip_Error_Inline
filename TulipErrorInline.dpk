@@ -25,9 +25,7 @@ package TulipErrorInline;
 {$IMAGEBASE $400000}
 {$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
-{$DESCRIPTION 'Tulip Error Inline'}
 {$IMPLICITBUILD ON}
-{$DESIGNONLY}
 
 requires
   rtl,
@@ -37,6 +35,7 @@ contains
   TulipErrorInline.main in 'TulipErrorInline.main.pas',
   TulipErrorInline.Options in 'TulipErrorInline.Options.pas' {TulipErrorInlineFrame: TFrame},
   TulipErrorInline.consts in 'TulipErrorInline.consts.pas',
-  TulipErrorInline.common in 'TulipErrorInline.common.pas';
+  TulipErrorInline.common in 'TulipErrorInline.common.pas',
+  TulipErrorInline.QuickFix in 'TulipErrorInline.QuickFix.pas';
 
 end.
